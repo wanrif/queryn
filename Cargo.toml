@@ -1,0 +1,74 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/driver-postgres",
+    "crates/driver-sqlite",
+    "crates/driver-mysql",
+    "crates/storage",
+    "crates/app",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+# Internal workspace crates
+queryn-core = { path = "crates/core" }
+queryn-driver-postgres = { path = "crates/driver-postgres" }
+queryn-driver-sqlite = { path = "crates/driver-sqlite" }
+queryn-driver-mysql = { path = "crates/driver-mysql" }
+queryn-storage = { path = "crates/storage" }
+
+# UI (pinned to exact gpui-kit version which pins matching gpui-pre + gpui-component + gpui-kit-assets)
+gpui-kit = { version = "=0.11.0", features = ["tree-sitter-sql"] }
+lsp-types = { version = "=0.97.0", features = ["proposed"] }
+
+# Async & Database
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "net", "macros"] }
+tokio-postgres = { version = "=0.7.18", features = ["with-chrono-0_4", "with-serde_json-1", "with-uuid-1", "array-impls"] }
+tokio-postgres-rustls = { version = "=0.14.0", features = ["ring", "native-certs", "webpki-roots"] }
+mysql_async = { version = "=0.37.1", default-features = false, features = ["default-rustls-ring", "client_ed25519"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+futures-util = "=0.3.34"
+async-trait = "=0.1.92"
+
+# SQL parsing
+sqlparser = "=0.64.0"
+
+# Storage & Secrets
+rusqlite = { version = "=0.43.0", features = ["bundled", "column_decltype"] }
+keyring = "=4.2.0"
+directories = "=6.0.0"
+
+# Types & Serialization
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+chrono = { version = "=0.4.45", features = ["serde"] }
+uuid = { version = "=1.29.3", features = ["v4", "serde"] }
+rust_decimal = { version = "=1.43.0", features = ["db-tokio-postgres", "serde"] }
+url = "=2.5.9"
+csv = "=1.4.0"
+
+# Error handling & Logging
+thiserror = "=2.0.21"
+anyhow = "=1.0.105"
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+
+# ---------------------------------------------------------------------------
+# Build profiles (fast dev iteration)
+# ---------------------------------------------------------------------------
+[profile.dev]
+incremental = true
+# Smaller debug info => much faster linking; backtraces still show file:line.
+debug = "line-tables-only"
+
+# Heavy third-party crates (gpui, gpui-kit, graphics/shader/svg crates, ...) are compiled once
+# with optimizations and without upstream debug_assert! panics (e.g. gpui-pre AccessKit a11y
+# duplicate node assertions on Windows); workspace crates keep opt-level 0 and debug_assertions = true.
+[profile.dev.package."*"]
+opt-level = 2
+debug-assertions = false

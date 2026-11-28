@@ -1,0 +1,13 @@
+pub mod connection_dialog;
+pub mod create_table_dialog;
+pub mod ddl_confirm_dialog;
+pub mod ddl_modals;
+pub mod editor_tabs;
+pub mod erd_view;
+pub mod history_panel;
+pub mod result_grid;
+pub mod saved_queries_panel;
+pub mod schema_browser;
+pub mod settings_page;
+pub mod sql_completion;
+pub mod sql_hover;

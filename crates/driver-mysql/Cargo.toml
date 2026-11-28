@@ -1,0 +1,19 @@
+[package]
+name = "queryn-driver-mysql"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+queryn-core.workspace = true
+async-trait.workspace = true
+csv.workspace = true
+futures-util.workspace = true
+mysql_async.workspace = true
+serde_json.workspace = true
+sqlparser.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

@@ -1,0 +1,42 @@
+name = "Queryn"
+outDir = "./target/packager"
+binariesDir = "./target/release"
+formats = ["nsis", "wix", "dmg", "deb", "appimage"]
+productName = "Queryn"
+version = "0.1.0"
+identifier = "dev.queryn.Queryn"
+publisher = "Queryn"
+description = "Fast, lightweight native PostgreSQL SQL editor and database manager built with Rust and GPUI."
+longDescription = "Queryn is a cross-platform desktop PostgreSQL client featuring a virtualized schema browser, Tree-sitter SQL editor with autocomplete, visual EXPLAIN ANALYZE plans, staged transactional editing, safe DDL management, SSH tunneling, and streaming export."
+authors = ["Queryn Contributors"]
+icons = [
+    "assets/icons/icon.ico",
+    "assets/icons/32x32.png",
+    "assets/icons/128x128.png",
+    "assets/icons/256x256.png",
+    "assets/icons/512x512.png",
+]
+beforePackagingCommand = "cargo build --release --bin queryn"
+
+[[binaries]]
+path = "queryn"
+main = true
+
+[nsis]
+displayLanguageSelector = false
+installMode = "currentUser"
+appdataPaths = ["$LOCALAPPDATA\\queryn\\Queryn"]
+
+[deb]
+depends = [
+    "libasound2",
+    "libfontconfig1",
+    "libfreetype6",
+    "libwayland-client0",
+    "libx11-6",
+    "libxkbcommon0",
+    "libxkbcommon-x11-0",
+    "libxcb1",
+    "libvulkan1",
+    "libdbus-1-3",
+]
