@@ -336,6 +336,10 @@ impl LocalStorage {
 
         conn.execute("DELETE FROM connections WHERE id = ?1", params![id.to_string()])
             .map_err(|e| QuerynError::Storage(format!("failed to delete connection: {e}")))?;
+        let _ = conn.execute(
+            "DELETE FROM app_settings WHERE key = ?1",
+            params![format!("last_db:{id}")],
+        );
         Ok(())
     }
 
@@ -475,6 +479,50 @@ impl LocalStorage {
             params![json],
         )
         .map_err(|e| QuerynError::Storage(format!("failed to save settings: {e}")))?;
+        Ok(())
+    }
+
+    /// Retrieve the last active database selected for a server connection, if any.
+    pub fn get_last_database(&self, connection_id: Uuid) -> Result<Option<String>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| QuerynError::Storage("storage lock poisoned".into()))?;
+        let mut stmt = conn
+            .prepare("SELECT value FROM app_settings WHERE key = ?1")
+            .map_err(|e| QuerynError::Storage(format!("prepare get_last_database: {e}")))?;
+        let mut rows = stmt
+            .query(params![format!("last_db:{connection_id}")])
+            .map_err(|e| QuerynError::Storage(format!("query get_last_database: {e}")))?;
+        if let Some(row) = rows
+            .next()
+            .map_err(|e| QuerynError::Storage(format!("read last_database row: {e}")))?
+        {
+            let db: String = row
+                .get(0)
+                .map_err(|e| QuerynError::Storage(format!("decode last_database: {e}")))?;
+            if db.trim().is_empty() {
+                Ok(None)
+            } else {
+                Ok(Some(db))
+            }
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Remember the last active database selected for a server connection.
+    pub fn set_last_database(&self, connection_id: Uuid, database: &str) -> Result<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| QuerynError::Storage("storage lock poisoned".into()))?;
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![format!("last_db:{connection_id}"), database],
+        )
+        .map_err(|e| QuerynError::Storage(format!("failed to save last_database: {e}")))?;
         Ok(())
     }
 
@@ -728,5 +776,35 @@ mod tests {
         assert_eq!(list[0].sqlite_path.as_deref(), Some("/tmp/test.db"));
         assert!(list[0].read_only);
         assert!(list[0].sqlite_create_if_missing);
+    }
+
+    #[test]
+    fn last_database_roundtrip_and_delete_cleanup() {
+        let storage = LocalStorage::open_in_memory().expect("open in-memory db");
+        let cfg = ConnectionConfig::new(
+            "Dev",
+            "localhost",
+            5432,
+            "postgres",
+            "postgres",
+            SslMode::Prefer,
+        );
+        storage.save_connection(&cfg).unwrap();
+
+        assert_eq!(storage.get_last_database(cfg.id).unwrap(), None);
+        storage.set_last_database(cfg.id, "atlas_wms").unwrap();
+        assert_eq!(
+            storage.get_last_database(cfg.id).unwrap().as_deref(),
+            Some("atlas_wms")
+        );
+
+        storage.set_last_database(cfg.id, "medisys").unwrap();
+        assert_eq!(
+            storage.get_last_database(cfg.id).unwrap().as_deref(),
+            Some("medisys")
+        );
+
+        storage.delete_connection(cfg.id).unwrap();
+        assert_eq!(storage.get_last_database(cfg.id).unwrap(), None);
     }
 }

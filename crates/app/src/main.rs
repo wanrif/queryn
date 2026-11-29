@@ -24,8 +24,9 @@ use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use queryn_core::{
-    AppSettings, ConnectionConfig, ConnectionEnvironment, DbConnection, QueryHistoryEntry,
-    SavedQuery, SecretPassword, ThemePreference, export_rows_to_csv, export_rows_to_json,
+    AppSettings, ConnectionConfig, ConnectionEnvironment, DbConnection, ObjectKind,
+    QueryHistoryEntry, SavedQuery, SecretPassword, ThemePreference, export_rows_to_csv,
+    export_rows_to_json,
 };
 use queryn_storage::{Keychain, LocalStorage};
 use tracing_subscriber::EnvFilter;
@@ -43,6 +44,7 @@ use crate::ui::editor_tabs::{
 };
 use crate::ui::erd_view::{ErdView, ErdViewEvent};
 use crate::ui::history_panel::{HistoryPanelEvent, HistoryPanelView};
+use crate::ui::quick_search::{QuickSearchEntry, QuickSearchEvent, QuickSearchModal};
 use crate::ui::saved_queries_panel::{
     SavedQueriesPanelEvent, SavedQueriesPanelView, open_save_query_dialog,
 };
@@ -58,7 +60,8 @@ actions!(
         CloseTab,
         CancelQuery,
         FormatSql,
-        OpenSettings
+        OpenSettings,
+        QuickSearch
     ]
 );
 
@@ -111,6 +114,7 @@ impl Render for DraggedTabView {
 }
 
 struct QuerynWorkspace {
+    focus_handle: FocusHandle,
     storage: Arc<LocalStorage>,
     settings: AppSettings,
     connections: Vec<ConnectionConfig>,
@@ -130,9 +134,12 @@ struct QuerynWorkspace {
     tabs: Vec<Entity<QueryTab>>,
     tab_subscriptions: HashMap<Uuid, Subscription>,
     active_tab_index: usize,
+    tab_bar_scroll: ScrollHandle,
     next_tab_number: usize,
     renaming_tab: Option<(Uuid, Entity<InputState>)>,
     _rename_sub: Option<Subscription>,
+    quick_search: Option<Entity<QuickSearchModal>>,
+    _quick_search_sub: Option<Subscription>,
     _schema_sub: Subscription,
     _history_sub: Subscription,
     _saved_queries_sub: Subscription,
@@ -160,7 +167,8 @@ fn push_toast(kind: ToastKind, title: String, message: String, window: &mut Wind
         ToastKind::Success => Notification::success(message).title(title),
         ToastKind::Error => Notification::error(message).title(title),
         ToastKind::Info => Notification::info(message).title(title),
-    };
+    }
+    .placement(Anchor::BottomRight);
     window.push_notification(note, cx);
 }
 
@@ -170,6 +178,7 @@ fn apply_theme_preference(pref: ThemePreference, window: &mut Window, cx: &mut A
         ThemePreference::Light => Theme::change(ThemeMode::Light, Some(window), cx),
         ThemePreference::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
     }
+    Theme::global_mut(cx).notification.placement = Anchor::BottomRight;
 }
 
 impl QuerynWorkspace {
@@ -191,6 +200,16 @@ impl QuerynWorkspace {
                 } => {
                     this.active_databases
                         .insert(*connection_id, (database.clone(), connection.clone()));
+                    let storage = this.storage.clone();
+                    let cid = *connection_id;
+                    let db_to_save = database.clone();
+                    cx.spawn(async move |_, _| {
+                        let _ = runtime::run_blocking(move || {
+                            storage.set_last_database(cid, &db_to_save)
+                        })
+                        .await;
+                    })
+                    .detach();
                     if this.selected_connection_id == Some(*connection_id) {
                         this.bind_active_tab_connection(cx);
                         this.set_status(format!("Switched database to '{database}'"), cx);
@@ -761,7 +780,9 @@ impl QuerynWorkspace {
             }
         });
 
+        let focus_handle = cx.focus_handle();
         let mut workspace = Self {
+            focus_handle: focus_handle.clone(),
             storage,
             settings: initial_settings,
             connections: Vec::new(),
@@ -781,9 +802,12 @@ impl QuerynWorkspace {
             tabs: Vec::new(),
             tab_subscriptions: HashMap::new(),
             active_tab_index: 0,
+            tab_bar_scroll: ScrollHandle::new(),
             next_tab_number: 1,
             renaming_tab: None,
             _rename_sub: None,
+            quick_search: None,
+            _quick_search_sub: None,
             _schema_sub: schema_sub,
             _history_sub: history_sub,
             _saved_queries_sub: saved_queries_sub,
@@ -807,6 +831,7 @@ impl QuerynWorkspace {
         workspace.reload_saved_queries(cx);
         #[cfg(debug_assertions)]
         workspace.start_dev_state_autosave(cx);
+        window.focus(&focus_handle, cx);
         workspace
     }
 
@@ -1085,6 +1110,7 @@ impl QuerynWorkspace {
         self.tab_subscriptions.insert(tab_id, sub);
         self.tabs.push(tab.clone());
         self.active_tab_index = self.tabs.len().saturating_sub(1);
+        self.tab_bar_scroll.scroll_to_item(self.active_tab_index);
         cx.notify();
         tab
     }
@@ -1116,6 +1142,219 @@ impl QuerynWorkspace {
             t.set_connection(Some(conn_id), conn_name, Some(database), Some(conn), cx);
             t.enable_table_viewer(schema, table, window, cx);
         });
+    }
+
+    fn close_quick_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.quick_search = None;
+        self._quick_search_sub = None;
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    fn jump_to_table(&mut self, entry: QuickSearchEntry, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_quick_search(window, cx);
+        self.show_settings = false;
+        self.show_erd = false;
+
+        // Reuse an already-open Table Viewer tab for the exact same relation if present.
+        if let Some(existing_ix) = self.tabs.iter().position(|tab| {
+            let t = tab.read(cx);
+            t.connection_id == Some(entry.connection_id)
+                && t.database_name.as_deref() == Some(entry.database.as_str())
+                && t.table_viewer.as_ref().is_some_and(|tv| {
+                    tv.schema.eq_ignore_ascii_case(&entry.schema)
+                        && tv.table.eq_ignore_ascii_case(&entry.name)
+                })
+        }) {
+            self.active_tab_index = existing_ix;
+            self.tab_bar_scroll.scroll_to_item(existing_ix);
+            self.set_status(format!("Jumped to {}.{}", entry.schema, entry.name), cx);
+            cx.notify();
+            return;
+        }
+
+        self.set_status(format!("Opening {}.{}…", entry.schema, entry.name), cx);
+        self.open_table_tab(
+            entry.connection_id,
+            entry.database,
+            entry.connection,
+            entry.schema,
+            entry.name,
+            window,
+            cx,
+        );
+    }
+
+    fn open_quick_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.quick_search.is_some() {
+            self.close_quick_search(window, cx);
+            return;
+        }
+
+        let active_conn_id = self.selected_connection_id;
+        let active_db_name = active_conn_id.and_then(|cid| {
+            self.active_databases
+                .get(&cid)
+                .map(|(db, _)| db.clone())
+                .or_else(|| {
+                    self.active_connections
+                        .get(&cid)
+                        .map(|c| c.database_name().to_string())
+                })
+        });
+
+        let conn_names: HashMap<Uuid, String> = self
+            .connections
+            .iter()
+            .map(|c| (c.id, c.name.clone()))
+            .collect();
+
+        // 1. Collect everything already cached in SchemaBrowserView.
+        let cached = self
+            .schema_browser
+            .read(cx)
+            .cached_relations_for_quick_search();
+        let mut cached_dbs: std::collections::HashSet<(Uuid, String)> =
+            std::collections::HashSet::new();
+        let mut entries: Vec<QuickSearchEntry> = Vec::with_capacity(cached.len());
+        for (cid, db, conn, obj) in cached {
+            cached_dbs.insert((cid, db.clone()));
+            let is_active_context = active_conn_id == Some(cid)
+                && active_db_name.as_deref() == Some(db.as_str());
+            let connection_name = conn_names
+                .get(&cid)
+                .cloned()
+                .unwrap_or_else(|| conn.config().name.clone());
+            entries.push(QuickSearchEntry {
+                connection_id: cid,
+                connection_name,
+                database: db,
+                connection: conn,
+                schema: obj.schema,
+                name: obj.name,
+                kind: obj.kind,
+                estimated_rows: obj.estimated_rows,
+                is_active_context,
+            });
+        }
+
+        // 2. Identify connected databases whose tables haven't been indexed yet.
+        let mut uncached_targets: Vec<(Uuid, String, String, Arc<dyn DbConnection>)> = Vec::new();
+        for (&cid, (db, conn)) in &self.active_databases {
+            if !cached_dbs.contains(&(cid, db.clone())) {
+                let cname = conn_names
+                    .get(&cid)
+                    .cloned()
+                    .unwrap_or_else(|| conn.config().name.clone());
+                uncached_targets.push((cid, cname, db.clone(), conn.clone()));
+            }
+        }
+        for (&cid, conn) in &self.active_connections {
+            let db = conn.database_name().to_string();
+            let already_queued = uncached_targets
+                .iter()
+                .any(|(id, _, d, _)| *id == cid && *d == db);
+            if !db.is_empty() && !cached_dbs.contains(&(cid, db.clone())) && !already_queued {
+                let cname = conn_names
+                    .get(&cid)
+                    .cloned()
+                    .unwrap_or_else(|| conn.config().name.clone());
+                uncached_targets.push((cid, cname, db, conn.clone()));
+            }
+        }
+
+        let has_connections = !self.active_connections.is_empty() || !entries.is_empty();
+        let is_loading = !uncached_targets.is_empty();
+
+        let modal = cx.new(|cx| {
+            QuickSearchModal::new(entries, is_loading, has_connections, window, cx)
+        });
+        let sub = cx.subscribe_in(
+            &modal,
+            window,
+            |this, _, event: &QuickSearchEvent, window, cx| match event {
+                QuickSearchEvent::Select(entry) => {
+                    this.jump_to_table(entry.clone(), window, cx);
+                }
+                QuickSearchEvent::Close => {
+                    this.close_quick_search(window, cx);
+                }
+            },
+        );
+        self.quick_search = Some(modal.clone());
+        self._quick_search_sub = Some(sub);
+        cx.notify();
+
+        if uncached_targets.is_empty() {
+            return;
+        }
+
+        // 3. Background-index uncached connected databases and stream results into the modal.
+        let modal_weak = modal.downgrade();
+        cx.spawn(async move |this, cx| {
+            let total_targets = uncached_targets.len();
+            for (idx, (cid, cname, db, conn)) in uncached_targets.into_iter().enumerate() {
+                let conn_task = conn.clone();
+                let fetched = runtime::run_on_tokio(async move {
+                    let schemas = conn_task.list_schemas().await?;
+                    let mut grouped: Vec<(String, ObjectKind, Vec<queryn_core::DbObjectInfo>)> =
+                        Vec::new();
+                    for schema in schemas {
+                        for kind in [
+                            ObjectKind::Table,
+                            ObjectKind::View,
+                            ObjectKind::MaterializedView,
+                        ] {
+                            if let Ok(objs) = conn_task.list_objects(&schema.name, kind).await
+                                && !objs.is_empty()
+                            {
+                                grouped.push((schema.name.clone(), kind, objs));
+                            }
+                        }
+                    }
+                    Ok::<_, anyhow::Error>(grouped)
+                })
+                .await;
+
+                let still_loading = idx + 1 < total_targets;
+                let mut new_entries = Vec::new();
+                if let Ok(grouped) = fetched {
+                    let is_active_context = active_conn_id == Some(cid)
+                        && active_db_name.as_deref() == Some(db.as_str());
+                    for (schema, kind, objs) in grouped {
+                        for obj in &objs {
+                            new_entries.push(QuickSearchEntry {
+                                connection_id: cid,
+                                connection_name: cname.clone(),
+                                database: db.clone(),
+                                connection: conn.clone(),
+                                schema: obj.schema.clone(),
+                                name: obj.name.clone(),
+                                kind: obj.kind,
+                                estimated_rows: obj.estimated_rows,
+                                is_active_context,
+                            });
+                        }
+                        let db_c = db.clone();
+                        let conn_c = conn.clone();
+                        let _ = this.update(cx, |ws, cx| {
+                            ws.schema_browser.update(cx, |sb, _| {
+                                sb.cache_objects(cid, &db_c, conn_c, schema, kind, objs);
+                            });
+                        });
+                    }
+                }
+
+                if let Some(modal) = modal_weak.upgrade() {
+                    modal.update(cx, |m, cx| {
+                        m.merge_entries(new_entries, still_loading, cx);
+                    });
+                } else {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2197,6 +2436,7 @@ impl QuerynWorkspace {
         self.set_status(format!("Connecting to '{name}'…"), cx);
 
         let uses_pw = cfg.driver.uses_password();
+        let storage = self.storage.clone();
         cx.spawn(async move |this, cx| {
             let password = if uses_pw {
                 let pw_res = runtime::run_blocking(move || Keychain::get_password(id)).await;
@@ -2214,7 +2454,26 @@ impl QuerynWorkspace {
                 None
             };
 
+            let last_db = if cfg.driver != queryn_core::DriverKind::Sqlite {
+                runtime::run_blocking(move || storage.get_last_database(id))
+                    .await
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
+
             let conn_res = runtime::run_on_tokio(async move {
+                if let Some(saved_db) = last_db
+                    && !saved_db.is_empty()
+                    && saved_db != cfg.database
+                {
+                    let mut restored_cfg = cfg.clone();
+                    restored_cfg.database = saved_db;
+                    if let Ok(conn) = drivers::connect(&restored_cfg, password.as_ref()).await {
+                        return Ok(conn);
+                    }
+                }
                 drivers::connect(&cfg, password.as_ref()).await
             })
             .await;
@@ -2253,7 +2512,12 @@ impl QuerynWorkspace {
                             })
                             .map(|c| c.name.clone());
 
+                        let initial_db = conn.database_name().to_string();
                         ws.active_connections.insert(id, conn.clone());
+                        if !initial_db.is_empty() {
+                            ws.active_databases
+                                .insert(id, (initial_db, conn.clone()));
+                        }
                         ws.schema_browser
                             .update(cx, |sb, cx| sb.set_connection(Some(id), Some(conn), cx));
                         ws.bind_active_tab_connection(cx);
@@ -2546,6 +2810,7 @@ impl QuerynWorkspace {
                     .gap_1()
                     .items_center()
                     .overflow_x_scroll()
+                    .track_scroll(&self.tab_bar_scroll)
                     .children(self.tabs.iter().enumerate().map(|(ix, tab_entity)| {
                         let tab_ref = tab_entity.read(cx);
                         let tab_id = tab_ref.id;
@@ -2758,6 +3023,17 @@ impl QuerynWorkspace {
                     .px_2()
                     .border_l_1()
                     .border_color(theme.border)
+                    .child(
+                        Button::new("quick-search-trigger")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Search)
+                            .label("Quick Search")
+                            .tooltip("Jump to any table or view (Ctrl+K / Ctrl+P)")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_quick_search(window, cx);
+                            })),
+                    )
                     .child(
                         Button::new("add-tab")
                             .ghost()
@@ -2988,6 +3264,7 @@ impl Render for QuerynWorkspace {
         div()
             .v_flex()
             .size_full()
+            .track_focus(&self.focus_handle)
             .bg(theme.background)
             .text_color(theme.foreground)
             .on_action(cx.listener(|this, _: &RunQuery, _, cx| {
@@ -3003,7 +3280,11 @@ impl Render for QuerynWorkspace {
                     this.close_tab(ix, window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &CancelQuery, _, cx| {
+            .on_action(cx.listener(|this, _: &CancelQuery, window, cx| {
+                if this.quick_search.is_some() {
+                    this.close_quick_search(window, cx);
+                    return;
+                }
                 if let Some(tab) = this.tabs.get(this.active_tab_index).cloned() {
                     tab.update(cx, |t, cx| t.cancel_query(cx));
                 }
@@ -3016,6 +3297,9 @@ impl Render for QuerynWorkspace {
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
                 this.show_settings = !this.show_settings;
                 cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &QuickSearch, window, cx| {
+                this.open_quick_search(window, cx);
             }))
             .child(
                 div().flex_1().min_h_0().child(
@@ -3030,6 +3314,7 @@ impl Render for QuerynWorkspace {
                 ),
             )
             .child(self.render_status_bar(cx))
+            .when_some(self.quick_search.clone(), |el, modal| el.child(modal))
     }
 }
 
@@ -3072,6 +3357,10 @@ fn main() {
                 KeyBinding::new("cmd-shift-f", FormatSql, None),
                 KeyBinding::new("ctrl-,", OpenSettings, None),
                 KeyBinding::new("cmd-,", OpenSettings, None),
+                KeyBinding::new("ctrl-k", QuickSearch, None),
+                KeyBinding::new("cmd-k", QuickSearch, None),
+                KeyBinding::new("ctrl-p", QuickSearch, None),
+                KeyBinding::new("cmd-p", QuickSearch, None),
             ]);
 
             let app_title = if cfg!(debug_assertions) {

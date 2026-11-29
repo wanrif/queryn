@@ -5746,7 +5746,7 @@ dependencies = [
 
 [[package]]
 name = "queryn-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -5769,7 +5769,7 @@ dependencies = [
 
 [[package]]
 name = "queryn-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5785,7 +5785,7 @@ dependencies = [
 
 [[package]]
 name = "queryn-driver-mysql"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "csv",
@@ -5801,7 +5801,7 @@ dependencies = [
 
 [[package]]
 name = "queryn-driver-postgres"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5822,7 +5822,7 @@ dependencies = [
 
 [[package]]
 name = "queryn-driver-sqlite"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "csv",
@@ -5837,7 +5837,7 @@ dependencies = [
 
 [[package]]
 name = "queryn-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "directories",

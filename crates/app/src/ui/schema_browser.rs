@@ -201,6 +201,51 @@ impl SchemaBrowserView {
             .insert((schema, table), columns);
     }
 
+    /// Collect all cached tables, views, and materialized views across connected databases
+    /// for Quick Search.
+    pub fn cached_relations_for_quick_search(
+        &self,
+    ) -> Vec<(Uuid, String, Arc<dyn DbConnection>, queryn_core::DbObjectInfo)> {
+        let mut out = Vec::new();
+        for ((conn_id, db_name), cache) in &self.caches {
+            let Some(conn) = self.db_connections.get(&(*conn_id, db_name.clone())) else {
+                continue;
+            };
+            for ((_, kind), objs) in &cache.objects {
+                if !matches!(
+                    kind,
+                    ObjectKind::Table | ObjectKind::View | ObjectKind::MaterializedView
+                ) {
+                    continue;
+                }
+                for obj in objs {
+                    out.push((*conn_id, db_name.clone(), conn.clone(), obj.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Store schema/object metadata fetched on-demand (e.g. by Quick Search) into the cache.
+    pub fn cache_objects(
+        &mut self,
+        conn_id: Uuid,
+        database: &str,
+        conn: Arc<dyn DbConnection>,
+        schema: String,
+        kind: ObjectKind,
+        objects: Vec<queryn_core::DbObjectInfo>,
+    ) {
+        self.db_connections
+            .entry((conn_id, database.to_string()))
+            .or_insert(conn);
+        self.caches
+            .entry((conn_id, database.to_string()))
+            .or_default()
+            .objects
+            .insert((schema, kind), objects);
+    }
+
     /// Bind the browser to an active PostgreSQL server connection and load all its databases.
     pub fn set_connection(
         &mut self,
