@@ -28,9 +28,7 @@ pub fn extract_statement_anchors(sql: &str) -> Vec<StatementAnchor> {
         .into_iter()
         .map(|stmt| {
             let slice = sql.get(stmt.start_byte..stmt.end_byte).unwrap_or("");
-            let leading_ws = slice
-                .find(|c: char| !c.is_whitespace())
-                .unwrap_or(0);
+            let leading_ws = slice.find(|c: char| !c.is_whitespace()).unwrap_or(0);
             StatementAnchor {
                 first_token_byte: stmt.start_byte + leading_ws,
                 sql: stmt.text,
@@ -194,8 +192,17 @@ mod tests {
         let sql = "SELECT 1;\n\n   SELECT * FROM users;\n-- comment\nDELETE FROM logs;";
         let anchors = extract_statement_anchors(sql);
         assert_eq!(anchors.len(), 3);
-        assert_eq!(&sql[anchors[0].first_token_byte..anchors[0].first_token_byte + 6], "SELECT");
-        assert_eq!(&sql[anchors[1].first_token_byte..anchors[1].first_token_byte + 6], "SELECT");
-        assert_eq!(&sql[anchors[2].first_token_byte..anchors[2].first_token_byte + 2], "--");
+        assert_eq!(
+            &sql[anchors[0].first_token_byte..anchors[0].first_token_byte + 6],
+            "SELECT"
+        );
+        assert_eq!(
+            &sql[anchors[1].first_token_byte..anchors[1].first_token_byte + 6],
+            "SELECT"
+        );
+        assert_eq!(
+            &sql[anchors[2].first_token_byte..anchors[2].first_token_byte + 2],
+            "--"
+        );
     }
 }

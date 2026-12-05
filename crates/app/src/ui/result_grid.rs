@@ -761,9 +761,8 @@ impl TableDelegate for ResultTableDelegate {
         };
 
         // Measure header (name + type + gap + sort icon space).
-        let header_w = measure(&col.name, header_font_size)
-            + measure(&col.type_name, header_font_size)
-            + 48.0;
+        let header_w =
+            measure(&col.name, header_font_size) + measure(&col.type_name, header_font_size) + 48.0;
 
         // Scan up to 500 rows and measure the longest cell strings at cell font size.
         let mut longest_samples: Vec<String> = Vec::new();
@@ -867,12 +866,7 @@ impl TableDelegate for ResultTableDelegate {
                     }
                 }),
             )
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .child(name),
-            )
+            .child(div().text_xs().font_semibold().child(name))
             .child(
                 div()
                     .text_xs()
@@ -951,9 +945,7 @@ impl TableDelegate for ResultTableDelegate {
             }
             _ => (false, false, false, false, false),
         };
-        let selected_tsv = self
-            .selected_range_as_tsv()
-            .filter(|(_, r, c)| *r * *c > 1);
+        let selected_tsv = self.selected_range_as_tsv().filter(|(_, r, c)| *r * *c > 1);
 
         let on_action_dbl = self.on_action.clone();
         let on_action_menu = self.on_action.clone();
@@ -1052,7 +1044,11 @@ impl TableDelegate for ResultTableDelegate {
                 }),
             )
             .on_mouse_move(cx.listener(move |table, ev: &MouseMoveEvent, _, cx| {
-                if ev.dragging() && table.delegate_mut().extend_drag_selection(row_ix, vis_col_ix) {
+                if ev.dragging()
+                    && table
+                        .delegate_mut()
+                        .extend_drag_selection(row_ix, vis_col_ix)
+                {
                     cx.notify();
                 }
             }))
@@ -1171,160 +1167,147 @@ impl TableDelegate for ResultTableDelegate {
                 let md = row_md.clone();
                 let sql_row = row_sql.clone();
 
-                menu
-                    .when_some(sel_copy, |m, (sel_tsv, r_cnt, c_cnt)| {
-                        m.item(
-                            PopupMenuItem::new(format!("Copy selected range ({r_cnt}×{c_cnt})"))
-                                .on_click(move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(
-                                        sel_tsv.clone(),
-                                    ));
-                                }),
-                        )
-                        .separator()
-                    })
-                    .item(
-                        PopupMenuItem::new("View as JSON")
-                            .disabled(json_preview.is_none())
-                            .on_click(move |_, window, cx| {
-                                if let (Some(handler), Some(content)) = (&h_json, &json_preview) {
-                                    handler(
-                                        GridAction::ViewJson {
-                                            col_name: col_for_json.clone(),
-                                            content: content.clone(),
-                                        },
-                                        window,
-                                        cx,
-                                    );
-                                }
+                menu.when_some(sel_copy, |m, (sel_tsv, r_cnt, c_cnt)| {
+                    m.item(
+                        PopupMenuItem::new(format!("Copy selected range ({r_cnt}×{c_cnt})"))
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(sel_tsv.clone()));
                             }),
                     )
-                    .item(PopupMenuItem::new("Edit inline").on_click(
-                        move |_, window, cx| {
-                            if let Some(handler) = &h_inline {
+                    .separator()
+                })
+                .item(
+                    PopupMenuItem::new("View as JSON")
+                        .disabled(json_preview.is_none())
+                        .on_click(move |_, window, cx| {
+                            if let (Some(handler), Some(content)) = (&h_json, &json_preview) {
                                 handler(
-                                    GridAction::StartInlineEdit {
-                                        vis_row: row_ix,
-                                        vis_col: vis_col_ix,
-                                        actual_row,
-                                        col_ix,
+                                    GridAction::ViewJson {
+                                        col_name: col_for_json.clone(),
+                                        content: content.clone(),
                                     },
                                     window,
                                     cx,
                                 );
                             }
-                        },
-                    ))
-                    .item(PopupMenuItem::new("Edit in modal…").on_click(
-                        move |_, window, cx| {
-                            if let Some(handler) = &h_edit {
-                                handler(
-                                    GridAction::EditCellModal { actual_row, col_ix },
-                                    window,
-                                    cx,
-                                );
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Edit inline").on_click(move |_, window, cx| {
+                        if let Some(handler) = &h_inline {
+                            handler(
+                                GridAction::StartInlineEdit {
+                                    vis_row: row_ix,
+                                    vis_col: vis_col_ix,
+                                    actual_row,
+                                    col_ix,
+                                },
+                                window,
+                                cx,
+                            );
+                        }
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("Edit in modal…").on_click(move |_, window, cx| {
+                        if let Some(handler) = &h_edit {
+                            handler(GridAction::EditCellModal { actual_row, col_ix }, window, cx);
+                        }
+                    }),
+                )
+                .when(is_dirty, |m| {
+                    m.item(
+                        PopupMenuItem::new("Revert cell").on_click(move |_, window, cx| {
+                            if let Some(handler) = &h_revert {
+                                handler(GridAction::RevertCell { actual_row, col_ix }, window, cx);
                             }
-                        },
-                    ))
-                    .when(is_dirty, |m| {
-                        m.item(PopupMenuItem::new("Revert cell").on_click(
-                            move |_, window, cx| {
-                                if let Some(handler) = &h_revert {
-                                    handler(
-                                        GridAction::RevertCell { actual_row, col_ix },
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            },
-                        ))
-                    })
-                    .item(
-                        PopupMenuItem::new("Set as NULL")
-                            .disabled(is_null)
-                            .on_click(move |_, window, cx| {
-                                if let Some(handler) = &h_null {
-                                    handler(
-                                        GridAction::SetCellNull { actual_row, col_ix },
-                                        window,
-                                        cx,
-                                    );
-                                }
-                            }),
+                        }),
                     )
-                    .separator()
-                    .item(PopupMenuItem::submenu("Quick Filter", quick_filter_sub))
-                    .item(PopupMenuItem::new("Copy").on_click(move |_, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(copy_val.clone()));
-                    }))
-                    .item(PopupMenuItem::new("Copy Column Name").on_click(
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_col.clone()));
-                        },
-                    ))
-                    .item(PopupMenuItem::new("Copy as TSV for Excel").on_click(
-                        move |_, _, cx| {
-                            if let Some(s) = &tsv {
-                                cx.write_to_clipboard(ClipboardItem::new_string(s.clone()));
+                })
+                .item(
+                    PopupMenuItem::new("Set as NULL")
+                        .disabled(is_null)
+                        .on_click(move |_, window, cx| {
+                            if let Some(handler) = &h_null {
+                                handler(GridAction::SetCellNull { actual_row, col_ix }, window, cx);
                             }
-                        },
-                    ))
-                    .item(PopupMenuItem::new("Copy as JSON").on_click(move |_, _, cx| {
+                        }),
+                )
+                .separator()
+                .item(PopupMenuItem::submenu("Quick Filter", quick_filter_sub))
+                .item(PopupMenuItem::new("Copy").on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(copy_val.clone()));
+                }))
+                .item(
+                    PopupMenuItem::new("Copy Column Name").on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_col.clone()));
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy as TSV for Excel").on_click(move |_, _, cx| {
+                        if let Some(s) = &tsv {
+                            cx.write_to_clipboard(ClipboardItem::new_string(s.clone()));
+                        }
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy as JSON").on_click(move |_, _, cx| {
                         if let Some(s) = &json_row {
                             cx.write_to_clipboard(ClipboardItem::new_string(s.clone()));
                         }
-                    }))
-                    .item(PopupMenuItem::new("Copy as Markdown").on_click(
-                        move |_, _, cx| {
-                            if let Some(s) = &md {
-                                cx.write_to_clipboard(ClipboardItem::new_string(s.clone()));
-                            }
-                        },
-                    ))
-                    .item(PopupMenuItem::new("Copy as SQL").on_click(move |_, _, cx| {
-                        if let Some(s) = &sql_row {
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("Copy as Markdown").on_click(move |_, _, cx| {
+                        if let Some(s) = &md {
                             cx.write_to_clipboard(ClipboardItem::new_string(s.clone()));
                         }
-                    }))
-                    .item(PopupMenuItem::new("Copy for IN statement").on_click(
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(copy_in.clone()));
-                        },
-                    ))
-                    .separator()
-                    .item(PopupMenuItem::new("Paste").on_click(move |_, window, cx| {
-                        if let Some(handler) = &h_paste {
-                            handler(GridAction::PasteCell { actual_row, col_ix }, window, cx);
-                        }
-                    }))
-                    .separator()
-                    .item(
-                        PopupMenuItem::new("Add row")
-                            .disabled(!is_table_viewer)
-                            .on_click(move |_, window, cx| {
-                                if let Some(handler) = &h_add {
-                                    handler(GridAction::AddRow, window, cx);
-                                }
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new("Clone row")
-                            .disabled(!is_table_viewer)
-                            .on_click(move |_, window, cx| {
-                                if let Some(handler) = &h_clone {
-                                    handler(GridAction::CloneRow { actual_row }, window, cx);
-                                }
-                            }),
-                    )
-                    .item(
-                        PopupMenuItem::new("Delete row")
-                            .disabled(!is_table_viewer)
-                            .on_click(move |_, window, cx| {
-                                if let Some(handler) = &h_del {
-                                    handler(GridAction::DeleteRow { actual_row }, window, cx);
-                                }
-                            }),
-                    )
+                    }),
+                )
+                .item(PopupMenuItem::new("Copy as SQL").on_click(move |_, _, cx| {
+                    if let Some(s) = &sql_row {
+                        cx.write_to_clipboard(ClipboardItem::new_string(s.clone()));
+                    }
+                }))
+                .item(
+                    PopupMenuItem::new("Copy for IN statement").on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copy_in.clone()));
+                    }),
+                )
+                .separator()
+                .item(PopupMenuItem::new("Paste").on_click(move |_, window, cx| {
+                    if let Some(handler) = &h_paste {
+                        handler(GridAction::PasteCell { actual_row, col_ix }, window, cx);
+                    }
+                }))
+                .separator()
+                .item(
+                    PopupMenuItem::new("Add row")
+                        .disabled(!is_table_viewer)
+                        .on_click(move |_, window, cx| {
+                            if let Some(handler) = &h_add {
+                                handler(GridAction::AddRow, window, cx);
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Clone row")
+                        .disabled(!is_table_viewer)
+                        .on_click(move |_, window, cx| {
+                            if let Some(handler) = &h_clone {
+                                handler(GridAction::CloneRow { actual_row }, window, cx);
+                            }
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new("Delete row")
+                        .disabled(!is_table_viewer)
+                        .on_click(move |_, window, cx| {
+                            if let Some(handler) = &h_del {
+                                handler(GridAction::DeleteRow { actual_row }, window, cx);
+                            }
+                        }),
+                )
             })
             .child(
                 div()

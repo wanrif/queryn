@@ -135,7 +135,10 @@ impl DriverDialect {
                 sql
             }
             SqlDialectKind::Sqlite => {
-                format!("-- SQLite databases are files; create a new .db file instead of CREATE DATABASE {}", self.quote_ident(name))
+                format!(
+                    "-- SQLite databases are files; create a new .db file instead of CREATE DATABASE {}",
+                    self.quote_ident(name)
+                )
             }
         }
     }
@@ -153,7 +156,10 @@ impl DriverDialect {
                 format!("DROP DATABASE {};", self.quote_ident(database))
             }
             SqlDialectKind::Sqlite => {
-                format!("-- SQLite does not support DROP DATABASE {}", self.quote_ident(database))
+                format!(
+                    "-- SQLite does not support DROP DATABASE {}",
+                    self.quote_ident(database)
+                )
             }
         }
     }
@@ -192,7 +198,13 @@ impl DriverDialect {
         }
     }
 
-    pub fn ddl_drop_index(&self, schema: &str, name: &str, table: Option<&str>, cascade: bool) -> String {
+    pub fn ddl_drop_index(
+        &self,
+        schema: &str,
+        name: &str,
+        table: Option<&str>,
+        cascade: bool,
+    ) -> String {
         let qual = self.quote_qualified(schema, name);
         match self.kind {
             SqlDialectKind::PostgreSql => {
@@ -280,7 +292,10 @@ impl DriverDialect {
         let qual = self.quote_qualified(schema, table);
         match self.kind {
             SqlDialectKind::PostgreSql | SqlDialectKind::Sqlite => {
-                format!("ALTER TABLE {qual} RENAME TO {};", self.quote_ident(new_name))
+                format!(
+                    "ALTER TABLE {qual} RENAME TO {};",
+                    self.quote_ident(new_name)
+                )
             }
             SqlDialectKind::MySql => {
                 format!(
@@ -319,7 +334,9 @@ impl DriverDialect {
                 if copy_data {
                     vec![format!("CREATE TABLE {dst} AS SELECT * FROM {src};")]
                 } else {
-                    vec![format!("CREATE TABLE {dst} AS SELECT * FROM {src} WHERE 0;")]
+                    vec![format!(
+                        "CREATE TABLE {dst} AS SELECT * FROM {src} WHERE 0;"
+                    )]
                 }
             }
         }
@@ -350,7 +367,13 @@ impl DriverDialect {
         sql
     }
 
-    pub fn ddl_drop_column(&self, schema: &str, table: &str, col_name: &str, cascade: bool) -> String {
+    pub fn ddl_drop_column(
+        &self,
+        schema: &str,
+        table: &str,
+        col_name: &str,
+        cascade: bool,
+    ) -> String {
         let qual = self.quote_qualified(schema, table);
         match self.kind {
             SqlDialectKind::PostgreSql => {
@@ -361,7 +384,10 @@ impl DriverDialect {
                 )
             }
             SqlDialectKind::Sqlite | SqlDialectKind::MySql => {
-                format!("ALTER TABLE {qual} DROP COLUMN {};", self.quote_ident(col_name))
+                format!(
+                    "ALTER TABLE {qual} DROP COLUMN {};",
+                    self.quote_ident(col_name)
+                )
             }
         }
     }
@@ -418,13 +444,18 @@ impl DriverDialect {
             (SqlDialectKind::PostgreSql, Some(m)) => format!(" USING {m}"),
             _ => String::new(),
         };
-        let where_sql = match (self.kind, where_clause.map(str::trim).filter(|s| !s.is_empty())) {
+        let where_sql = match (
+            self.kind,
+            where_clause.map(str::trim).filter(|s| !s.is_empty()),
+        ) {
             (SqlDialectKind::PostgreSql | SqlDialectKind::Sqlite, Some(w)) => {
                 format!(" WHERE {w}")
             }
             _ => String::new(),
         };
-        format!("CREATE {unique_kw}INDEX {conc_kw}{idx_ident} ON {target_table}{method_clause} ({cols}){where_sql};")
+        format!(
+            "CREATE {unique_kw}INDEX {conc_kw}{idx_ident} ON {target_table}{method_clause} ({cols}){where_sql};"
+        )
     }
 }
 

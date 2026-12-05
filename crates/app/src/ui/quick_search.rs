@@ -182,16 +182,19 @@ impl QuickSearchModal {
             state.focus(window, cx);
         });
 
-        let input_sub = cx.subscribe(&search_input, |this, _, event: &InputEvent, cx| match event {
-            InputEvent::Change => {
-                this.refilter(cx);
-                cx.notify();
-            }
-            InputEvent::PressEnter { .. } => {
-                this.confirm_selected(cx);
-            }
-            _ => {}
-        });
+        let input_sub = cx.subscribe(
+            &search_input,
+            |this, _, event: &InputEvent, cx| match event {
+                InputEvent::Change => {
+                    this.refilter(cx);
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => {
+                    this.confirm_selected(cx);
+                }
+                _ => {}
+            },
+        );
 
         let mut modal = Self {
             search_input,
@@ -376,10 +379,9 @@ impl Render for QuickSearchModal {
                                     .text_color(theme.muted_foreground),
                             )
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(Input::new(&self.search_input).small().appearance(false)),
+                                div().flex_1().min_w_0().child(
+                                    Input::new(&self.search_input).small().appearance(false),
+                                ),
                             )
                             .child(
                                 Label::new(count_text)

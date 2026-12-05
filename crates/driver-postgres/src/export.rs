@@ -18,7 +18,11 @@ impl PgConnection {
             .await
             .map_err(|e| QuerynError::Query(format_pg_error(&e)))?;
 
-        let headers: Vec<String> = stmt.columns().iter().map(|c| c.name().to_string()).collect();
+        let headers: Vec<String> = stmt
+            .columns()
+            .iter()
+            .map(|c| c.name().to_string())
+            .collect();
         let file = File::create(path)
             .map_err(|e| QuerynError::Storage(format!("failed to create CSV file: {e}")))?;
         let mut writer = csv::Writer::from_writer(BufWriter::new(file));
@@ -72,7 +76,11 @@ impl PgConnection {
             .await
             .map_err(|e| QuerynError::Query(format_pg_error(&e)))?;
 
-        let headers: Vec<String> = stmt.columns().iter().map(|c| c.name().to_string()).collect();
+        let headers: Vec<String> = stmt
+            .columns()
+            .iter()
+            .map(|c| c.name().to_string())
+            .collect();
         let file = File::create(path)
             .map_err(|e| QuerynError::Storage(format!("failed to create JSON file: {e}")))?;
         let mut writer = BufWriter::new(file);

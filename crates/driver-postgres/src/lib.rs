@@ -60,17 +60,14 @@ impl PgConnection {
     /// plaintext only when the server declines TLS (`'N'`), never on network/handshake errors.
     pub async fn cancel_query(&self) -> Result<()> {
         match self.config.ssl_mode {
-            SslMode::Disable => self
-                .cancel_token
-                .cancel_query(NoTls)
-                .await
-                .map_err(|e| QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e)))),
+            SslMode::Disable => self.cancel_token.cancel_query(NoTls).await.map_err(|e| {
+                QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e)))
+            }),
             SslMode::Prefer | SslMode::Require => {
                 let tls = tls::make_rustls_connect(&self.config)?;
-                self.cancel_token
-                    .cancel_query(tls)
-                    .await
-                    .map_err(|e| QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e))))
+                self.cancel_token.cancel_query(tls).await.map_err(|e| {
+                    QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e)))
+                })
             }
         }
     }
@@ -120,7 +117,16 @@ impl PgConnection {
 
             let mut cmd = std::process::Command::new(&pg_dump_path);
             cmd.args([
-                "-h", &host, "-p", &port, "-U", &user, "-d", &db, format_flag, "-f",
+                "-h",
+                &host,
+                "-p",
+                &port,
+                "-U",
+                &user,
+                "-d",
+                &db,
+                format_flag,
+                "-f",
             ])
             .arg(&dest)
             .env("PGSSLMODE", &ssl_mode);
@@ -128,9 +134,9 @@ impl PgConnection {
                 cmd.env("PGPASSWORD", pw);
             }
 
-            let output = cmd.output().map_err(|e| {
-                QuerynError::Query(format!("Failed to launch pg_dump: {e}"))
-            })?;
+            let output = cmd
+                .output()
+                .map_err(|e| QuerynError::Query(format!("Failed to launch pg_dump: {e}")))?;
 
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -265,8 +271,12 @@ impl PgConnection {
                 let q_schema = format!("\"{}\"", schema.name.replace('"', "\"\""));
                 let q_table = format!("\"{}\"", tbl.name.replace('"', "\"\""));
                 let sql = format!("SELECT * FROM {q_schema}.{q_table}");
-                let safe_schema = schema.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-                let safe_table = tbl.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+                let safe_schema = schema
+                    .name
+                    .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+                let safe_table = tbl
+                    .name
+                    .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
                 let file_path = dest_dir.join(format!("{safe_schema}.{safe_table}.{ext}"));
                 let rows = if as_json {
                     db_conn.export_query_to_json(&sql, &file_path).await?
@@ -436,14 +446,23 @@ mod tests {
             SslMode::Prefer,
         );
         let pg_cfg = build_pg_config(&cfg, None);
-        assert_eq!(pg_cfg.get_ssl_mode(), tokio_postgres::config::SslMode::Prefer);
+        assert_eq!(
+            pg_cfg.get_ssl_mode(),
+            tokio_postgres::config::SslMode::Prefer
+        );
 
         cfg.ssl_mode = SslMode::Require;
         let pg_cfg = build_pg_config(&cfg, None);
-        assert_eq!(pg_cfg.get_ssl_mode(), tokio_postgres::config::SslMode::Require);
+        assert_eq!(
+            pg_cfg.get_ssl_mode(),
+            tokio_postgres::config::SslMode::Require
+        );
 
         cfg.ssl_mode = SslMode::Disable;
         let pg_cfg = build_pg_config(&cfg, None);
-        assert_eq!(pg_cfg.get_ssl_mode(), tokio_postgres::config::SslMode::Disable);
+        assert_eq!(
+            pg_cfg.get_ssl_mode(),
+            tokio_postgres::config::SslMode::Disable
+        );
     }
 }

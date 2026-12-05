@@ -42,8 +42,9 @@ impl LocalStorage {
 
     /// Open an in-memory SQLite database (useful for tests).
     pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()
-            .map_err(|e| QuerynError::Storage(format!("failed to open in-memory sqlite db: {e}")))?;
+        let conn = Connection::open_in_memory().map_err(|e| {
+            QuerynError::Storage(format!("failed to open in-memory sqlite db: {e}"))
+        })?;
         let storage = Self {
             conn: Mutex::new(conn),
         };
@@ -334,8 +335,11 @@ impl LocalStorage {
             .lock()
             .map_err(|_| QuerynError::Storage("storage lock poisoned".into()))?;
 
-        conn.execute("DELETE FROM connections WHERE id = ?1", params![id.to_string()])
-            .map_err(|e| QuerynError::Storage(format!("failed to delete connection: {e}")))?;
+        conn.execute(
+            "DELETE FROM connections WHERE id = ?1",
+            params![id.to_string()],
+        )
+        .map_err(|e| QuerynError::Storage(format!("failed to delete connection: {e}")))?;
         let _ = conn.execute(
             "DELETE FROM app_settings WHERE key = ?1",
             params![format!("last_db:{id}")],

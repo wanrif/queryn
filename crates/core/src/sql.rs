@@ -88,7 +88,11 @@ pub fn split_statements(sql: &str) -> Vec<SqlStatement> {
 /// 1. If `selected` is non-empty, run `selected`.
 /// 2. Otherwise, find the statement containing `cursor_byte` (or the nearest preceding statement).
 /// 3. Fall back to the full trimmed SQL.
-pub fn extract_executable_sql(sql: &str, selected: Option<&str>, cursor_byte: usize) -> Option<String> {
+pub fn extract_executable_sql(
+    sql: &str,
+    selected: Option<&str>,
+    cursor_byte: usize,
+) -> Option<String> {
     if let Some(sel) = selected {
         let trimmed = sel.trim();
         if !trimmed.is_empty() {
@@ -162,10 +166,14 @@ pub fn find_unsafe_mutation_without_where(sql: &str) -> Option<&'static str> {
     for stmt in &stmts {
         match stmt {
             Statement::Update(update) if update.selection.is_none() => {
-                return Some("UPDATE statement has no WHERE clause and will modify every row in the table.");
+                return Some(
+                    "UPDATE statement has no WHERE clause and will modify every row in the table.",
+                );
             }
             Statement::Delete(delete) if delete.selection.is_none() => {
-                return Some("DELETE statement has no WHERE clause and will delete every row in the table.");
+                return Some(
+                    "DELETE statement has no WHERE clause and will delete every row in the table.",
+                );
             }
             _ => {}
         }
@@ -260,12 +268,16 @@ mod tests {
     #[test]
     fn read_only_sql_allows_select_and_blocks_writes_and_ddl() {
         assert!(is_read_only_sql("SELECT * FROM users WHERE id = 1;"));
-        assert!(is_read_only_sql("WITH cte AS (SELECT 1) SELECT * FROM cte;"));
+        assert!(is_read_only_sql(
+            "WITH cte AS (SELECT 1) SELECT * FROM cte;"
+        ));
         assert!(is_read_only_sql("EXPLAIN SELECT * FROM users;"));
         assert!(is_read_only_sql("SHOW search_path;"));
 
         assert!(!is_read_only_sql("INSERT INTO users (name) VALUES ('a');"));
-        assert!(!is_read_only_sql("UPDATE users SET name = 'b' WHERE id = 1;"));
+        assert!(!is_read_only_sql(
+            "UPDATE users SET name = 'b' WHERE id = 1;"
+        ));
         assert!(!is_read_only_sql("DELETE FROM users WHERE id = 1;"));
         assert!(!is_read_only_sql("DROP TABLE users;"));
         assert!(!is_read_only_sql("TRUNCATE TABLE users;"));
@@ -286,7 +298,8 @@ mod tests {
 
     #[test]
     fn formats_select_into_readable_multiline_sql() {
-        let formatted = format_sql("select id, name from users where active = true order by id limit 10");
+        let formatted =
+            format_sql("select id, name from users where active = true order by id limit 10");
         assert!(formatted.contains("\nFROM users"));
         assert!(formatted.contains("\nWHERE active = true"));
         assert!(formatted.contains("\nORDER BY id"));

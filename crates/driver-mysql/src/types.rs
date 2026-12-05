@@ -64,7 +64,12 @@ pub fn column_type_name(col: &Column) -> String {
 /// Decode a single MySQL [`Value`] with its column metadata into [`CellValue`].
 ///
 /// Only genuine `Value::NULL` becomes `CellValue::Null`.
-pub fn decode_value(val: &Value, col_type: ColumnType, flags: ColumnFlags, charset: u16) -> CellValue {
+pub fn decode_value(
+    val: &Value,
+    col_type: ColumnType,
+    flags: ColumnFlags,
+    charset: u16,
+) -> CellValue {
     match val {
         Value::NULL => CellValue::Null,
         Value::Int(i) => CellValue::Int(*i),
@@ -114,9 +119,7 @@ fn decode_bytes(bytes: &[u8], col_type: ColumnType, flags: ColumnFlags, charset:
         ColumnType::MYSQL_TYPE_DECIMAL | ColumnType::MYSQL_TYPE_NEWDECIMAL => {
             CellValue::Numeric(String::from_utf8_lossy(bytes).into_owned())
         }
-        ColumnType::MYSQL_TYPE_JSON => {
-            CellValue::Json(String::from_utf8_lossy(bytes).into_owned())
-        }
+        ColumnType::MYSQL_TYPE_JSON => CellValue::Json(String::from_utf8_lossy(bytes).into_owned()),
         ColumnType::MYSQL_TYPE_BIT => {
             let mut bits = String::with_capacity(bytes.len() * 8 + 3);
             bits.push_str("b'");

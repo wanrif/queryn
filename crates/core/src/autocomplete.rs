@@ -418,11 +418,7 @@ pub fn resolve_hovered_relation(sql: &str, offset: usize) -> Option<HoveredRelat
     }
 
     // Skip bare SQL keywords (e.g. SELECT, FROM, WHERE) unless schema-qualified.
-    if explicit_schema.is_none()
-        && PG_KEYWORDS
-            .iter()
-            .any(|kw| kw.eq_ignore_ascii_case(word))
-    {
+    if explicit_schema.is_none() && PG_KEYWORDS.iter().any(|kw| kw.eq_ignore_ascii_case(word)) {
         return None;
     }
 
@@ -490,7 +486,11 @@ mod tests {
         let cache = sample_cache();
         let sql = "SELECT * FROM u";
         let items = suggest_completions(sql, sql.len(), Some(&cache));
-        assert!(items.iter().any(|s| s.label == "users" && s.kind == SuggestionKind::Table));
+        assert!(
+            items
+                .iter()
+                .any(|s| s.label == "users" && s.kind == SuggestionKind::Table)
+        );
     }
 
     #[test]
@@ -508,7 +508,11 @@ mod tests {
     fn suggests_keywords_without_schema() {
         let sql = "SEL";
         let items = suggest_completions(sql, sql.len(), None);
-        assert!(items.iter().any(|s| s.label == "SELECT" && s.kind == SuggestionKind::Keyword));
+        assert!(
+            items
+                .iter()
+                .any(|s| s.label == "SELECT" && s.kind == SuggestionKind::Keyword)
+        );
     }
 
     #[test]

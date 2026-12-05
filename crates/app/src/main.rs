@@ -100,15 +100,11 @@ impl Render for DraggedTabView {
             .shadow_md()
             .text_xs()
             .text_color(theme.foreground)
-            .child(
-                Icon::new(icon)
-                    .size_3p5()
-                    .text_color(if self.is_table {
-                        theme.primary
-                    } else {
-                        theme.muted_foreground
-                    }),
-            )
+            .child(Icon::new(icon).size_3p5().text_color(if self.is_table {
+                theme.primary
+            } else {
+                theme.muted_foreground
+            }))
             .child(self.title.clone())
     }
 }
@@ -191,89 +187,92 @@ impl QuerynWorkspace {
         apply_theme_preference(initial_settings.theme, window, cx);
 
         let schema_browser = cx.new(|cx| SchemaBrowserView::new(window, cx));
-        let schema_sub = cx.subscribe_in(&schema_browser, window, |this, _, event, window, cx| {
-            match event {
-                SchemaBrowserEvent::DatabaseSelected {
-                    connection_id,
-                    database,
-                    connection,
-                } => {
-                    this.active_databases
-                        .insert(*connection_id, (database.clone(), connection.clone()));
-                    let storage = this.storage.clone();
-                    let cid = *connection_id;
-                    let db_to_save = database.clone();
-                    cx.spawn(async move |_, _| {
-                        let _ = runtime::run_blocking(move || {
-                            storage.set_last_database(cid, &db_to_save)
+        let schema_sub =
+            cx.subscribe_in(
+                &schema_browser,
+                window,
+                |this, _, event, window, cx| match event {
+                    SchemaBrowserEvent::DatabaseSelected {
+                        connection_id,
+                        database,
+                        connection,
+                    } => {
+                        this.active_databases
+                            .insert(*connection_id, (database.clone(), connection.clone()));
+                        let storage = this.storage.clone();
+                        let cid = *connection_id;
+                        let db_to_save = database.clone();
+                        cx.spawn(async move |_, _| {
+                            let _ = runtime::run_blocking(move || {
+                                storage.set_last_database(cid, &db_to_save)
+                            })
+                            .await;
                         })
-                        .await;
-                    })
-                    .detach();
-                    if this.selected_connection_id == Some(*connection_id) {
-                        this.bind_active_tab_connection(cx);
-                        this.set_status(format!("Switched database to '{database}'"), cx);
+                        .detach();
+                        if this.selected_connection_id == Some(*connection_id) {
+                            this.bind_active_tab_connection(cx);
+                            this.set_status(format!("Switched database to '{database}'"), cx);
+                        }
                     }
-                }
-                SchemaBrowserEvent::OpenTable {
-                    connection_id,
-                    database,
-                    connection,
-                    schema,
-                    table,
-                } => {
-                    this.show_settings = false;
-                    this.open_table_tab(
-                        *connection_id,
-                        database.clone(),
-                        connection.clone(),
-                        schema.clone(),
-                        table.clone(),
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::OpenSqlTab {
-                    connection_id,
-                    database,
-                    connection,
-                    title,
-                    sql,
-                    auto_run,
-                } => {
-                    this.show_settings = false;
-                    this.open_sql_tab_for_db(
-                        *connection_id,
-                        database.clone(),
-                        connection.clone(),
-                        title.clone(),
-                        sql.clone(),
-                        *auto_run,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::ExportTable {
-                    connection,
-                    schema,
-                    table,
-                    format,
-                } => {
-                    this.export_table_direct(
-                        connection.clone(),
-                        schema.clone(),
-                        table.clone(),
-                        *format,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::ConfirmDestructiveDdl {
-                    connection,
-                    kind,
-                    refresh_after,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
+                    SchemaBrowserEvent::OpenTable {
+                        connection_id,
+                        database,
+                        connection,
+                        schema,
+                        table,
+                    } => {
+                        this.show_settings = false;
+                        this.open_table_tab(
+                            *connection_id,
+                            database.clone(),
+                            connection.clone(),
+                            schema.clone(),
+                            table.clone(),
+                            window,
+                            cx,
+                        );
+                    }
+                    SchemaBrowserEvent::OpenSqlTab {
+                        connection_id,
+                        database,
+                        connection,
+                        title,
+                        sql,
+                        auto_run,
+                    } => {
+                        this.show_settings = false;
+                        this.open_sql_tab_for_db(
+                            *connection_id,
+                            database.clone(),
+                            connection.clone(),
+                            title.clone(),
+                            sql.clone(),
+                            *auto_run,
+                            window,
+                            cx,
+                        );
+                    }
+                    SchemaBrowserEvent::ExportTable {
+                        connection,
+                        schema,
+                        table,
+                        format,
+                    } => {
+                        this.export_table_direct(
+                            connection.clone(),
+                            schema.clone(),
+                            table.clone(),
+                            *format,
+                            cx,
+                        );
+                    }
+                    SchemaBrowserEvent::ConfirmDestructiveDdl {
+                        connection,
+                        kind,
+                        refresh_after,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
                             ToastKind::Error,
                             "Read-Only Connection".into(),
                             "DDL and destructive operations are blocked on read-only connections."
@@ -281,440 +280,447 @@ impl QuerynWorkspace {
                             window,
                             cx,
                         );
-                        return;
+                            return;
+                        }
+                        this.confirm_and_run_destructive_ddl(
+                            connection.clone(),
+                            kind.clone(),
+                            *refresh_after,
+                            window,
+                            cx,
+                        );
                     }
-                    this.confirm_and_run_destructive_ddl(
-                        connection.clone(),
-                        kind.clone(),
-                        *refresh_after,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::ViewErd {
-                    connection,
-                    database,
-                    schema,
-                    focus_table,
-                } => {
-                    this.show_settings = false;
-                    this.show_erd = true;
-                    this.erd_view.update(cx, |erd, cx| {
-                        erd.load_erd(
+                    SchemaBrowserEvent::ViewErd {
+                        connection,
+                        database,
+                        schema,
+                        focus_table,
+                    } => {
+                        this.show_settings = false;
+                        this.show_erd = true;
+                        this.erd_view.update(cx, |erd, cx| {
+                            erd.load_erd(
+                                connection.clone(),
+                                database.clone(),
+                                schema.clone(),
+                                focus_table.clone(),
+                                cx,
+                            );
+                        });
+                        cx.notify();
+                    }
+                    SchemaBrowserEvent::ViewDdl {
+                        connection_id,
+                        database,
+                        connection,
+                        kind,
+                        schema,
+                        name,
+                    } => {
+                        let cid = *connection_id;
+                        let db = database.clone();
+                        let pg = connection.clone();
+                        let kind = kind.clone();
+                        let schema = schema.clone();
+                        let name = name.clone();
+                        let window_handle = window.window_handle();
+                        this.set_status(format!("Loading DDL for {schema}.{name}…"), cx);
+                        cx.spawn(async move |this, cx| {
+                            let pg_task = pg.clone();
+                            let kind_task = kind.clone();
+                            let schema_task = schema.clone();
+                            let name_task = name.clone();
+                            let res = runtime::run_on_tokio(async move {
+                                pg_task
+                                    .get_object_ddl(&kind_task, &schema_task, &name_task)
+                                    .await
+                            })
+                            .await;
+                            let _ = window_handle.update(cx, |_, window, cx| {
+                                let _ = this.update(cx, |ws, cx| match res {
+                                    Ok(ddl) => {
+                                        ws.show_settings = false;
+                                        ws.show_erd = false;
+                                        ws.open_sql_tab_for_db(
+                                            cid,
+                                            db.clone(),
+                                            pg.clone(),
+                                            format!("DDL: {name}"),
+                                            ddl,
+                                            false,
+                                            window,
+                                            cx,
+                                        );
+                                        ws.set_status(
+                                            format!("Loaded DDL for {schema}.{name}"),
+                                            cx,
+                                        );
+                                    }
+                                    Err(err) => {
+                                        push_toast(
+                                            ToastKind::Error,
+                                            "Load DDL Failed".into(),
+                                            err.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                        ws.set_error(format!("Load DDL failed: {err}"), cx);
+                                    }
+                                });
+                            });
+                        })
+                        .detach();
+                    }
+                    SchemaBrowserEvent::RunSimpleDdl {
+                        connection,
+                        title,
+                        sql,
+                        refresh_after,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "DDL operations are blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let pg = connection.clone();
+                        let title = title.clone();
+                        let sql = sql.clone();
+                        let refresh_after = *refresh_after;
+                        let window_handle = window.window_handle();
+                        this.set_status(format!("Executing: {sql}"), cx);
+                        cx.spawn(async move |this, cx| {
+                            let sql_exec = sql.clone();
+                            let res = runtime::run_on_tokio(async move {
+                                pg.execute_batch(&sql_exec).await.map_err(|e| e.to_string())
+                            })
+                            .await;
+                            let _ = window_handle.update(cx, |_, window, cx| {
+                                let _ = this.update(cx, |ws, cx| match res {
+                                    Ok(()) => {
+                                        push_toast(
+                                            ToastKind::Success,
+                                            title.clone(),
+                                            sql.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                        ws.set_status(format!("{title}: {sql}"), cx);
+                                        if refresh_after {
+                                            ws.schema_browser.update(cx, |sb, cx| sb.refresh(cx));
+                                        }
+                                    }
+                                    Err(err) => {
+                                        push_toast(
+                                            ToastKind::Error,
+                                            "SQL Failed".into(),
+                                            err.clone(),
+                                            window,
+                                            cx,
+                                        );
+                                        ws.set_error(format!("SQL failed: {err}"), cx);
+                                    }
+                                });
+                            });
+                        })
+                        .detach();
+                    }
+                    SchemaBrowserEvent::CreateTableRequested {
+                        connection_id,
+                        database,
+                        connection,
+                        schema,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Creating tables is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let ws_entity = cx.entity().downgrade();
+                        let ws_for_err = ws_entity.clone();
+                        let ws_for_sql = ws_entity.clone();
+                        let conn_id = *connection_id;
+                        let db_for_sql = database.clone();
+                        let pg_for_sql = connection.clone();
+
+                        open_create_table_dialog(
                             connection.clone(),
                             database.clone(),
                             schema.clone(),
-                            focus_table.clone(),
-                            cx,
-                        );
-                    });
-                    cx.notify();
-                }
-                SchemaBrowserEvent::ViewDdl {
-                    connection_id,
-                    database,
-                    connection,
-                    kind,
-                    schema,
-                    name,
-                } => {
-                    let cid = *connection_id;
-                    let db = database.clone();
-                    let pg = connection.clone();
-                    let kind = kind.clone();
-                    let schema = schema.clone();
-                    let name = name.clone();
-                    let window_handle = window.window_handle();
-                    this.set_status(format!("Loading DDL for {schema}.{name}…"), cx);
-                    cx.spawn(async move |this, cx| {
-                        let pg_task = pg.clone();
-                        let kind_task = kind.clone();
-                        let schema_task = schema.clone();
-                        let name_task = name.clone();
-                        let res = runtime::run_on_tokio(async move {
-                            pg_task
-                                .get_object_ddl(&kind_task, &schema_task, &name_task)
-                                .await
-                        })
-                        .await;
-                        let _ = window_handle.update(cx, |_, window, cx| {
-                            let _ = this.update(cx, |ws, cx| match res {
-                                Ok(ddl) => {
-                                    ws.show_settings = false;
-                                    ws.show_erd = false;
-                                    ws.open_sql_tab_for_db(
-                                        cid,
-                                        db.clone(),
-                                        pg.clone(),
-                                        format!("DDL: {name}"),
-                                        ddl,
-                                        false,
-                                        window,
-                                        cx,
-                                    );
-                                    ws.set_status(format!("Loaded DDL for {schema}.{name}"), cx);
-                                }
-                                Err(err) => {
-                                    push_toast(
-                                        ToastKind::Error,
-                                        "Load DDL Failed".into(),
-                                        err.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                    ws.set_error(format!("Load DDL failed: {err}"), cx);
-                                }
-                            });
-                        });
-                    })
-                    .detach();
-                }
-                SchemaBrowserEvent::RunSimpleDdl {
-                    connection,
-                    title,
-                    sql,
-                    refresh_after,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "DDL operations are blocked on read-only connections.".into(),
-                            window,
-                            cx,
-                        );
-                        return;
-                    }
-                    let pg = connection.clone();
-                    let title = title.clone();
-                    let sql = sql.clone();
-                    let refresh_after = *refresh_after;
-                    let window_handle = window.window_handle();
-                    this.set_status(format!("Executing: {sql}"), cx);
-                    cx.spawn(async move |this, cx| {
-                        let sql_exec = sql.clone();
-                        let res = runtime::run_on_tokio(async move {
-                            pg.execute_batch(&sql_exec)
-                                .await
-                                .map_err(|e| e.to_string())
-                        })
-                        .await;
-                        let _ = window_handle.update(cx, |_, window, cx| {
-                            let _ = this.update(cx, |ws, cx| match res {
-                                Ok(()) => {
-                                    push_toast(
-                                        ToastKind::Success,
-                                        title.clone(),
-                                        sql.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                    ws.set_status(format!("{title}: {sql}"), cx);
-                                    if refresh_after {
+                            Rc::new(move |qualified, window, cx| {
+                                push_toast(
+                                    ToastKind::Success,
+                                    "Table Created".into(),
+                                    format!("Created table {qualified}"),
+                                    window,
+                                    cx,
+                                );
+                                if let Some(ws) = ws_entity.upgrade() {
+                                    ws.update(cx, |ws, cx| {
+                                        ws.set_status(format!("Created table {qualified}"), cx);
                                         ws.schema_browser.update(cx, |sb, cx| sb.refresh(cx));
-                                    }
+                                    });
                                 }
-                                Err(err) => {
-                                    push_toast(
-                                        ToastKind::Error,
-                                        "SQL Failed".into(),
-                                        err.clone(),
-                                        window,
-                                        cx,
-                                    );
-                                    ws.set_error(format!("SQL failed: {err}"), cx);
+                            }),
+                            Rc::new(move |err, window, cx| {
+                                push_toast(
+                                    ToastKind::Error,
+                                    "Create Table Failed".into(),
+                                    err.clone(),
+                                    window,
+                                    cx,
+                                );
+                                if let Some(ws) = ws_for_err.upgrade() {
+                                    ws.update(cx, |ws, cx| {
+                                        ws.set_error(format!("Create table failed: {err}"), cx);
+                                    });
                                 }
-                            });
-                        });
-                    })
-                    .detach();
-                }
-                SchemaBrowserEvent::CreateTableRequested {
-                    connection_id,
-                    database,
-                    connection,
-                    schema,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Creating tables is blocked on read-only connections.".into(),
+                            }),
+                            Rc::new(move |title, sql, window, cx| {
+                                if let Some(ws) = ws_for_sql.upgrade() {
+                                    ws.update(cx, |ws, cx| {
+                                        ws.show_settings = false;
+                                        ws.show_erd = false;
+                                        ws.open_sql_tab_for_db(
+                                            conn_id,
+                                            db_for_sql.clone(),
+                                            pg_for_sql.clone(),
+                                            title,
+                                            sql,
+                                            false,
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                }
+                            }),
                             window,
                             cx,
                         );
-                        return;
                     }
-                    let ws_entity = cx.entity().downgrade();
-                    let ws_for_err = ws_entity.clone();
-                    let ws_for_sql = ws_entity.clone();
-                    let conn_id = *connection_id;
-                    let db_for_sql = database.clone();
-                    let pg_for_sql = connection.clone();
-
-                    open_create_table_dialog(
-                        connection.clone(),
-                        database.clone(),
-                        schema.clone(),
-                        Rc::new(move |qualified, window, cx| {
-                            push_toast(
-                                ToastKind::Success,
-                                "Table Created".into(),
-                                format!("Created table {qualified}"),
-                                window,
-                                cx,
-                            );
-                            if let Some(ws) = ws_entity.upgrade() {
-                                ws.update(cx, |ws, cx| {
-                                    ws.set_status(format!("Created table {qualified}"), cx);
-                                    ws.schema_browser.update(cx, |sb, cx| sb.refresh(cx));
-                                });
-                            }
-                        }),
-                        Rc::new(move |err, window, cx| {
+                    SchemaBrowserEvent::CreateDatabaseRequested { connection } => {
+                        if connection.config().read_only {
                             push_toast(
                                 ToastKind::Error,
-                                "Create Table Failed".into(),
-                                err.clone(),
+                                "Read-Only Connection".into(),
+                                "Creating databases is blocked on read-only connections.".into(),
                                 window,
                                 cx,
                             );
-                            if let Some(ws) = ws_for_err.upgrade() {
-                                ws.update(cx, |ws, cx| {
-                                    ws.set_error(format!("Create table failed: {err}"), cx);
-                                });
-                            }
-                        }),
-                        Rc::new(move |title, sql, window, cx| {
-                            if let Some(ws) = ws_for_sql.upgrade() {
-                                ws.update(cx, |ws, cx| {
-                                    ws.show_settings = false;
-                                    ws.show_erd = false;
-                                    ws.open_sql_tab_for_db(
-                                        conn_id,
-                                        db_for_sql.clone(),
-                                        pg_for_sql.clone(),
-                                        title,
-                                        sql,
-                                        false,
-                                        window,
-                                        cx,
-                                    );
-                                });
-                            }
-                        }),
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::CreateDatabaseRequested { connection } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Creating databases is blocked on read-only connections.".into(),
+                            return;
+                        }
+                        let (on_ok, on_err) = this.make_ddl_callbacks(cx);
+                        open_create_database_dialog(connection.clone(), on_ok, on_err, window, cx);
+                    }
+                    SchemaBrowserEvent::CreateSchemaRequested {
+                        connection,
+                        database,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Creating schemas is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let (on_ok, on_err) = this.make_ddl_callbacks(cx);
+                        open_create_schema_dialog(
+                            connection.clone(),
+                            database.clone(),
+                            on_ok,
+                            on_err,
                             window,
                             cx,
                         );
-                        return;
                     }
-                    let (on_ok, on_err) = this.make_ddl_callbacks(cx);
-                    open_create_database_dialog(connection.clone(), on_ok, on_err, window, cx);
-                }
-                SchemaBrowserEvent::CreateSchemaRequested {
-                    connection,
-                    database,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Creating schemas is blocked on read-only connections.".into(),
+                    SchemaBrowserEvent::RenameTableRequested {
+                        connection,
+                        schema,
+                        table,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Renaming tables is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let (on_ok, on_err) = this.make_ddl_callbacks(cx);
+                        open_rename_table_dialog(
+                            connection.clone(),
+                            schema.clone(),
+                            table.clone(),
+                            on_ok,
+                            on_err,
                             window,
                             cx,
                         );
-                        return;
                     }
-                    let (on_ok, on_err) = this.make_ddl_callbacks(cx);
-                    open_create_schema_dialog(
-                        connection.clone(),
-                        database.clone(),
-                        on_ok,
-                        on_err,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::RenameTableRequested {
-                    connection,
-                    schema,
-                    table,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Renaming tables is blocked on read-only connections.".into(),
+                    SchemaBrowserEvent::DuplicateTableRequested {
+                        connection,
+                        schema,
+                        table,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Duplicating tables is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let (on_ok, on_err) = this.make_ddl_callbacks(cx);
+                        open_duplicate_table_dialog(
+                            connection.clone(),
+                            schema.clone(),
+                            table.clone(),
+                            on_ok,
+                            on_err,
                             window,
                             cx,
                         );
-                        return;
                     }
-                    let (on_ok, on_err) = this.make_ddl_callbacks(cx);
-                    open_rename_table_dialog(
-                        connection.clone(),
-                        schema.clone(),
-                        table.clone(),
-                        on_ok,
-                        on_err,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::DuplicateTableRequested {
-                    connection,
-                    schema,
-                    table,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Duplicating tables is blocked on read-only connections.".into(),
+                    SchemaBrowserEvent::AlterTableRequested {
+                        connection,
+                        schema,
+                        table,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Altering tables is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let (on_ok, on_err) = this.make_ddl_callbacks(cx);
+                        open_alter_table_dialog(
+                            connection.clone(),
+                            schema.clone(),
+                            table.clone(),
+                            on_ok,
+                            on_err,
                             window,
                             cx,
                         );
-                        return;
                     }
-                    let (on_ok, on_err) = this.make_ddl_callbacks(cx);
-                    open_duplicate_table_dialog(
-                        connection.clone(),
-                        schema.clone(),
-                        table.clone(),
-                        on_ok,
-                        on_err,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::AlterTableRequested {
-                    connection,
-                    schema,
-                    table,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Altering tables is blocked on read-only connections.".into(),
+                    SchemaBrowserEvent::CreateIndexRequested {
+                        connection,
+                        schema,
+                        table,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Creating indexes is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        let (on_ok, on_err) = this.make_ddl_callbacks(cx);
+                        open_create_index_dialog(
+                            connection.clone(),
+                            schema.clone(),
+                            table.clone(),
+                            on_ok,
+                            on_err,
                             window,
                             cx,
                         );
-                        return;
                     }
-                    let (on_ok, on_err) = this.make_ddl_callbacks(cx);
-                    open_alter_table_dialog(
-                        connection.clone(),
-                        schema.clone(),
-                        table.clone(),
-                        on_ok,
-                        on_err,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::CreateIndexRequested {
-                    connection,
-                    schema,
-                    table,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Creating indexes is blocked on read-only connections.".into(),
+                    SchemaBrowserEvent::BackupDatabase {
+                        connection,
+                        database,
+                    } => {
+                        this.backup_database(connection.clone(), database.clone(), window, cx);
+                    }
+                    SchemaBrowserEvent::RestoreDatabase {
+                        connection,
+                        database,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Restoring databases is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        this.restore_database(connection.clone(), database.clone(), window, cx);
+                    }
+                    SchemaBrowserEvent::ExportDatabase {
+                        connection,
+                        database,
+                        format,
+                    } => {
+                        this.export_database_data(
+                            connection.clone(),
+                            database.clone(),
+                            *format,
                             window,
                             cx,
                         );
-                        return;
                     }
-                    let (on_ok, on_err) = this.make_ddl_callbacks(cx);
-                    open_create_index_dialog(
-                        connection.clone(),
-                        schema.clone(),
-                        table.clone(),
-                        on_ok,
-                        on_err,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::BackupDatabase {
-                    connection,
-                    database,
-                } => {
-                    this.backup_database(connection.clone(), database.clone(), window, cx);
-                }
-                SchemaBrowserEvent::RestoreDatabase {
-                    connection,
-                    database,
-                } => {
-                    if connection.config().read_only {
-                        push_toast(
-                            ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Restoring databases is blocked on read-only connections.".into(),
+                    SchemaBrowserEvent::DropDatabaseRequested {
+                        connection_id,
+                        connection,
+                        database,
+                        force,
+                    } => {
+                        if connection.config().read_only {
+                            push_toast(
+                                ToastKind::Error,
+                                "Read-Only Connection".into(),
+                                "Dropping databases is blocked on read-only connections.".into(),
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                        this.confirm_and_drop_database(
+                            *connection_id,
+                            connection.clone(),
+                            database.clone(),
+                            *force,
                             window,
                             cx,
                         );
-                        return;
                     }
-                    this.restore_database(connection.clone(), database.clone(), window, cx);
-                }
-                SchemaBrowserEvent::ExportDatabase {
-                    connection,
-                    database,
-                    format,
-                } => {
-                    this.export_database_data(
-                        connection.clone(),
-                        database.clone(),
-                        *format,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::DropDatabaseRequested {
-                    connection_id,
-                    connection,
-                    database,
-                    force,
-                } => {
-                    if connection.config().read_only {
+                    SchemaBrowserEvent::Error(msg) => {
                         push_toast(
                             ToastKind::Error,
-                            "Read-Only Connection".into(),
-                            "Dropping databases is blocked on read-only connections.".into(),
+                            "Schema Error".into(),
+                            msg.clone(),
                             window,
                             cx,
                         );
-                        return;
+                        this.set_error(msg.clone(), cx);
                     }
-                    this.confirm_and_drop_database(
-                        *connection_id,
-                        connection.clone(),
-                        database.clone(),
-                        *force,
-                        window,
-                        cx,
-                    );
-                }
-                SchemaBrowserEvent::Error(msg) => {
-                    push_toast(ToastKind::Error, "Schema Error".into(), msg.clone(), window, cx);
-                    this.set_error(msg.clone(), cx);
-                }
-            }
-        });
+                },
+            );
 
         let history_panel = cx.new(|cx| HistoryPanelView::new(window, cx));
         let history_sub = cx.subscribe_in(
@@ -757,7 +763,8 @@ impl QuerynWorkspace {
             },
         );
 
-        let settings_page = cx.new(|cx| SettingsPageView::new(initial_settings.clone(), window, cx));
+        let settings_page =
+            cx.new(|cx| SettingsPageView::new(initial_settings.clone(), window, cx));
         let settings_sub = cx.subscribe_in(
             &settings_page,
             window,
@@ -875,7 +882,9 @@ impl QuerynWorkspace {
             .filter_map(|t| t.title.strip_prefix("Query ")?.parse::<usize>().ok())
             .max()
             .map_or(self.tabs.len() + 1, |n| n + 1);
-        self.active_tab_index = state.active_tab_index.min(self.tabs.len().saturating_sub(1));
+        self.active_tab_index = state
+            .active_tab_index
+            .min(self.tabs.len().saturating_sub(1));
         self.show_settings = state.show_settings;
         self.show_history = state.show_history;
         self.pending_reconnect = state.selected_connection_id;
@@ -907,8 +916,9 @@ impl QuerynWorkspace {
     ) {
         self.settings = new_settings.clone();
         apply_theme_preference(self.settings.theme, window, cx);
-        self.settings_page
-            .update(cx, |page, cx| page.set_settings(self.settings.clone(), window, cx));
+        self.settings_page.update(cx, |page, cx| {
+            page.set_settings(self.settings.clone(), window, cx)
+        });
         for tab in &self.tabs {
             tab.update(cx, |t, cx| t.apply_settings(&self.settings, window, cx));
         }
@@ -990,123 +1000,133 @@ impl QuerynWorkspace {
             t
         });
         let tab_id = tab.read(cx).id;
-        let sub = cx.subscribe_in(&tab, window, |this, tab_entity, event: &QueryTabEvent, window, cx| match event {
-            QueryTabEvent::QueryFinished {
-                connection_id,
-                connection_name,
-                sql,
-                duration_ms,
-                status,
-                row_count,
-                error_message,
-            } => {
-                let entry = QueryHistoryEntry {
-                    id: Uuid::new_v4(),
-                    connection_id: *connection_id,
-                    connection_name: connection_name.clone(),
-                    sql: sql.clone(),
-                    executed_at: Utc::now(),
-                    duration_ms: *duration_ms,
-                    status: status.clone(),
-                    row_count: *row_count,
-                    error_message: error_message.clone(),
-                };
-                this.record_history(entry, cx);
+        let sub = cx.subscribe_in(
+            &tab,
+            window,
+            |this, tab_entity, event: &QueryTabEvent, window, cx| match event {
+                QueryTabEvent::QueryFinished {
+                    connection_id,
+                    connection_name,
+                    sql,
+                    duration_ms,
+                    status,
+                    row_count,
+                    error_message,
+                } => {
+                    let entry = QueryHistoryEntry {
+                        id: Uuid::new_v4(),
+                        connection_id: *connection_id,
+                        connection_name: connection_name.clone(),
+                        sql: sql.clone(),
+                        executed_at: Utc::now(),
+                        duration_ms: *duration_ms,
+                        status: status.clone(),
+                        row_count: *row_count,
+                        error_message: error_message.clone(),
+                    };
+                    this.record_history(entry, cx);
 
-                if let Some(err) = error_message {
-                    push_toast(ToastKind::Error, "Query Failed".into(), err.clone(), window, cx);
-                    this.set_error(format!("Query failed: {err}"), cx);
-                } else {
-                    let rows = row_count.unwrap_or(0);
-                    push_toast(
-                        ToastKind::Success,
-                        "Query Succeeded".into(),
-                        format!("{rows} row(s) in {duration_ms} ms"),
-                        window,
-                        cx,
-                    );
-                    this.set_status(
-                        format!("Query {status}: {rows} row(s) in {duration_ms} ms"),
-                        cx,
-                    );
-                    let is_ddl = tab_entity
-                        .read(cx)
-                        .connection
-                        .as_ref()
-                        .is_some_and(|c| c.is_ddl_statement(sql));
-                    if is_ddl {
-                        this.schema_browser.update(cx, |sb, cx| sb.refresh(cx));
+                    if let Some(err) = error_message {
+                        push_toast(
+                            ToastKind::Error,
+                            "Query Failed".into(),
+                            err.clone(),
+                            window,
+                            cx,
+                        );
+                        this.set_error(format!("Query failed: {err}"), cx);
+                    } else {
+                        let rows = row_count.unwrap_or(0);
+                        push_toast(
+                            ToastKind::Success,
+                            "Query Succeeded".into(),
+                            format!("{rows} row(s) in {duration_ms} ms"),
+                            window,
+                            cx,
+                        );
+                        this.set_status(
+                            format!("Query {status}: {rows} row(s) in {duration_ms} ms"),
+                            cx,
+                        );
+                        let is_ddl = tab_entity
+                            .read(cx)
+                            .connection
+                            .as_ref()
+                            .is_some_and(|c| c.is_ddl_statement(sql));
+                        if is_ddl {
+                            this.schema_browser.update(cx, |sb, cx| sb.refresh(cx));
+                        }
                     }
                 }
-            }
-            QueryTabEvent::ExportRequested { format } => {
-                this.export_tab_results(tab_entity.clone(), *format, window, cx);
-            }
-            QueryTabEvent::Notify {
-                kind,
-                title,
-                message,
-            } => {
-                push_toast(*kind, title.clone(), message.clone(), window, cx);
-                if *kind == ToastKind::Error {
-                    this.set_error(format!("{title}: {message}"), cx);
-                } else {
-                    this.set_status(format!("{title}: {message}"), cx);
+                QueryTabEvent::ExportRequested { format } => {
+                    this.export_tab_results(tab_entity.clone(), *format, window, cx);
                 }
-            }
-            QueryTabEvent::ConfirmUnsafeQuery { reason, sql } => {
-                let tab_for_ok = tab_entity.clone();
-                let sql_for_ok = sql.clone();
-                let preview = if sql.len() > 240 {
-                    format!("{}…", &sql[..sql.floor_char_boundary(240)])
-                } else {
-                    sql.clone()
-                };
-                let desc = format!("{reason}\n\n{preview}");
-                window.open_alert_dialog(cx, move |alert, _, _| {
-                    let tab_for_ok = tab_for_ok.clone();
-                    let sql_for_ok = sql_for_ok.clone();
-                    alert
-                        .confirm()
-                        .title("Confirm Mutation Without WHERE")
-                        .description(desc.clone())
-                        .ok_text("Execute Anyway")
-                        .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
-                        .on_ok(move |_, _, cx| {
-                            tab_for_ok.update(cx, |tab, cx| {
-                                tab.execute_sql_confirmed(sql_for_ok.clone(), cx);
-                            });
-                            true
-                        })
-                });
-            }
-            QueryTabEvent::SaveQueryRequested { default_name, sql } => {
-                if sql.trim().is_empty() {
-                    push_toast(
-                        ToastKind::Info,
-                        "Nothing to Save".into(),
-                        "Write a SQL query before saving.".into(),
+                QueryTabEvent::Notify {
+                    kind,
+                    title,
+                    message,
+                } => {
+                    push_toast(*kind, title.clone(), message.clone(), window, cx);
+                    if *kind == ToastKind::Error {
+                        this.set_error(format!("{title}: {message}"), cx);
+                    } else {
+                        this.set_status(format!("{title}: {message}"), cx);
+                    }
+                }
+                QueryTabEvent::ConfirmUnsafeQuery { reason, sql } => {
+                    let tab_for_ok = tab_entity.clone();
+                    let sql_for_ok = sql.clone();
+                    let preview = if sql.len() > 240 {
+                        format!("{}…", &sql[..sql.floor_char_boundary(240)])
+                    } else {
+                        sql.clone()
+                    };
+                    let desc = format!("{reason}\n\n{preview}");
+                    window.open_alert_dialog(cx, move |alert, _, _| {
+                        let tab_for_ok = tab_for_ok.clone();
+                        let sql_for_ok = sql_for_ok.clone();
+                        alert
+                            .confirm()
+                            .title("Confirm Mutation Without WHERE")
+                            .description(desc.clone())
+                            .ok_text("Execute Anyway")
+                            .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
+                            .on_ok(move |_, _, cx| {
+                                tab_for_ok.update(cx, |tab, cx| {
+                                    tab.execute_sql_confirmed(sql_for_ok.clone(), cx);
+                                });
+                                true
+                            })
+                    });
+                }
+                QueryTabEvent::SaveQueryRequested { default_name, sql } => {
+                    if sql.trim().is_empty() {
+                        push_toast(
+                            ToastKind::Info,
+                            "Nothing to Save".into(),
+                            "Write a SQL query before saving.".into(),
+                            window,
+                            cx,
+                        );
+                        return;
+                    }
+                    let ws_weak = cx.entity().downgrade();
+                    open_save_query_dialog(
+                        default_name.clone(),
+                        sql.clone(),
+                        Rc::new(move |saved: SavedQuery, window, cx| {
+                            if let Some(ws) = ws_weak.upgrade() {
+                                ws.update(cx, |ws, cx| {
+                                    ws.save_query(saved, window, cx);
+                                });
+                            }
+                        }),
                         window,
                         cx,
                     );
-                    return;
                 }
-                let ws_weak = cx.entity().downgrade();
-                open_save_query_dialog(
-                    default_name.clone(),
-                    sql.clone(),
-                    Rc::new(move |saved: SavedQuery, window, cx| {
-                        if let Some(ws) = ws_weak.upgrade() {
-                            ws.update(cx, |ws, cx| {
-                                ws.save_query(saved, window, cx);
-                            });
-                        }
-                    }),
-                    window,
-                    cx,
-                );
-            }
-        });
+            },
+        );
         self.tab_subscriptions.insert(tab_id, sub);
         self.tabs.push(tab.clone());
         self.active_tab_index = self.tabs.len().saturating_sub(1);
@@ -1151,7 +1171,12 @@ impl QuerynWorkspace {
         cx.notify();
     }
 
-    fn jump_to_table(&mut self, entry: QuickSearchEntry, window: &mut Window, cx: &mut Context<Self>) {
+    fn jump_to_table(
+        &mut self,
+        entry: QuickSearchEntry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_quick_search(window, cx);
         self.show_settings = false;
         self.show_erd = false;
@@ -1219,8 +1244,8 @@ impl QuerynWorkspace {
         let mut entries: Vec<QuickSearchEntry> = Vec::with_capacity(cached.len());
         for (cid, db, conn, obj) in cached {
             cached_dbs.insert((cid, db.clone()));
-            let is_active_context = active_conn_id == Some(cid)
-                && active_db_name.as_deref() == Some(db.as_str());
+            let is_active_context =
+                active_conn_id == Some(cid) && active_db_name.as_deref() == Some(db.as_str());
             let connection_name = conn_names
                 .get(&cid)
                 .cloned()
@@ -1266,9 +1291,8 @@ impl QuerynWorkspace {
         let has_connections = !self.active_connections.is_empty() || !entries.is_empty();
         let is_loading = !uncached_targets.is_empty();
 
-        let modal = cx.new(|cx| {
-            QuickSearchModal::new(entries, is_loading, has_connections, window, cx)
-        });
+        let modal =
+            cx.new(|cx| QuickSearchModal::new(entries, is_loading, has_connections, window, cx));
         let sub = cx.subscribe_in(
             &modal,
             window,
@@ -1403,14 +1427,20 @@ impl QuerynWorkspace {
         let sql = format!("SELECT * FROM {q_schema}.{q_table}");
 
         let path_rx = cx.prompt_for_new_path(&default_dir, Some(&default_name));
-        self.set_status(format!("Select destination to export {schema}.{table}…"), cx);
+        self.set_status(
+            format!("Select destination to export {schema}.{table}…"),
+            cx,
+        );
 
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = path_rx.await else {
                 return;
             };
             let _ = this.update(cx, |ws, cx| {
-                ws.set_status(format!("Exporting {schema}.{table} to {}…", path.display()), cx);
+                ws.set_status(
+                    format!("Exporting {schema}.{table} to {}…", path.display()),
+                    cx,
+                );
             });
             let path_for_task = path.clone();
             let result = runtime::run_on_tokio(async move {
@@ -1424,7 +1454,10 @@ impl QuerynWorkspace {
             let _ = this.update(cx, |ws, cx| match result {
                 Ok(count) => {
                     ws.set_status(
-                        format!("Exported {count} row(s) from {schema}.{table} to {}", path.display()),
+                        format!(
+                            "Exported {count} row(s) from {schema}.{table} to {}",
+                            path.display()
+                        ),
                         cx,
                     );
                 }
@@ -1531,10 +1564,15 @@ impl QuerynWorkspace {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some(format!("Select .sql or .dump backup to restore into '{database}'").into()),
+            prompt: Some(
+                format!("Select .sql or .dump backup to restore into '{database}'").into(),
+            ),
         });
         let window_handle = window.window_handle();
-        self.set_status(format!("Select backup file to restore into '{database}'…"), cx);
+        self.set_status(
+            format!("Select backup file to restore into '{database}'…"),
+            cx,
+        );
 
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = path_rx.await else {
@@ -1959,10 +1997,7 @@ impl QuerynWorkspace {
             ExportFormat::Csv => "csv",
             ExportFormat::Json => "json",
         };
-        let default_name = format!(
-            "queryn_export_{}.{ext}",
-            Utc::now().format("%Y%m%d_%H%M%S")
-        );
+        let default_name = format!("queryn_export_{}.{ext}", Utc::now().format("%Y%m%d_%H%M%S"));
         let default_dir = platform::default_user_dir();
 
         let (conn, last_sql, cols, rows) = {
@@ -2010,11 +2045,23 @@ impl QuerynWorkspace {
                 let _ = this.update(cx, |ws, cx| match result {
                     Ok(count) => {
                         let msg = format!("Exported {count} row(s) to {}", path.display());
-                        push_toast(ToastKind::Success, "Export Complete".into(), msg.clone(), window, cx);
+                        push_toast(
+                            ToastKind::Success,
+                            "Export Complete".into(),
+                            msg.clone(),
+                            window,
+                            cx,
+                        );
                         ws.set_status(msg, cx);
                     }
                     Err(err) => {
-                        push_toast(ToastKind::Error, "Export Failed".into(), err.to_string(), window, cx);
+                        push_toast(
+                            ToastKind::Error,
+                            "Export Failed".into(),
+                            err.to_string(),
+                            window,
+                            cx,
+                        );
                         ws.set_error(format!("Export failed: {err}"), cx);
                     }
                 });
@@ -2106,7 +2153,13 @@ impl QuerynWorkspace {
                             .update(cx, |panel, cx| panel.set_queries(queries, cx));
                         ws.show_saved_queries = true;
                         let msg = format!("Saved '{name}' in '{folder}'");
-                        push_toast(ToastKind::Success, "Query Saved".into(), msg.clone(), window, cx);
+                        push_toast(
+                            ToastKind::Success,
+                            "Query Saved".into(),
+                            msg.clone(),
+                            window,
+                            cx,
+                        );
                         ws.set_status(msg, cx);
                     }
                     Err(err) => {
@@ -2386,7 +2439,8 @@ impl QuerynWorkspace {
         self.connecting_ids.remove(&id);
         self.active_connections.remove(&id);
         self.active_databases.remove(&id);
-        self.schema_browser.update(cx, |sb, cx| sb.clear_server(id, cx));
+        self.schema_browser
+            .update(cx, |sb, cx| sb.clear_server(id, cx));
         self.unbind_connection_from_all_tabs(id, cx);
         if self.selected_connection_id == Some(id) {
             self.selected_connection_id = None;
@@ -2545,7 +2599,8 @@ impl QuerynWorkspace {
         let was_connecting = self.connecting_ids.remove(&id).is_some();
         let was_connected = self.active_connections.remove(&id).is_some();
         self.active_databases.remove(&id);
-        self.schema_browser.update(cx, |sb, cx| sb.clear_server(id, cx));
+        self.schema_browser
+            .update(cx, |sb, cx| sb.clear_server(id, cx));
         self.unbind_connection_from_all_tabs(id, cx);
         if self.selected_connection_id == Some(id) {
             self.selected_connection_id = None;
@@ -2594,7 +2649,11 @@ impl QuerynWorkspace {
                             .h_flex()
                             .gap_2()
                             .items_center()
-                            .child(Icon::new(IconName::Server).size_4().text_color(theme.primary))
+                            .child(
+                                Icon::new(IconName::Server)
+                                    .size_4()
+                                    .text_color(theme.primary),
+                            )
                             .child(Label::new("Connections").text_sm().font_semibold()),
                     )
                     .child(
@@ -2616,9 +2675,11 @@ impl QuerynWorkspace {
                     .gap_1()
                     .when(self.connections.is_empty(), |el| {
                         el.p_3().gap_2().child(
-                            Label::new("No connections yet. Click '+ New' to add a database connection.")
-                                .text_xs()
-                                .text_color(theme.muted_foreground),
+                            Label::new(
+                                "No connections yet. Click '+ New' to add a database connection.",
+                            )
+                            .text_xs()
+                            .text_color(theme.muted_foreground),
                         )
                     })
                     .children(self.connections.iter().map(|cfg| {
@@ -2766,10 +2827,7 @@ impl QuerynWorkspace {
         if from == to || from >= self.tabs.len() || to >= self.tabs.len() {
             return;
         }
-        let active_id = self
-            .tabs
-            .get(self.active_tab_index)
-            .map(|t| t.read(cx).id);
+        let active_id = self.tabs.get(self.active_tab_index).map(|t| t.read(cx).id);
         let tab = self.tabs.remove(from);
         self.tabs.insert(to, tab);
         if let Some(id) = active_id
@@ -2872,10 +2930,7 @@ impl QuerynWorkspace {
                                 el.bg(gpui_kit::transparent_black())
                                     .border_color(gpui_kit::transparent_black())
                                     .text_color(theme.muted_foreground)
-                                    .hover(|s| {
-                                        s.bg(theme.list_hover)
-                                            .text_color(theme.foreground)
-                                    })
+                                    .hover(|s| s.bg(theme.list_hover).text_color(theme.foreground))
                             })
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -2951,9 +3006,7 @@ impl QuerynWorkspace {
                                     .ml_1()
                                     .rounded(px(4.))
                                     .text_color(theme.muted_foreground)
-                                    .hover(|s| {
-                                        s.bg(theme.secondary).text_color(theme.foreground)
-                                    })
+                                    .hover(|s| s.bg(theme.secondary).text_color(theme.foreground))
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation();
                                     })
@@ -3150,9 +3203,7 @@ impl QuerynWorkspace {
                 .zip(env_badge_color(c.environment, theme))
         });
         let active_read_only = active_cfg.is_some_and(|c| c.read_only);
-        let active_driver_label = active_cfg
-            .map(|c| c.driver.display_name())
-            .unwrap_or("SQL");
+        let active_driver_label = active_cfg.map(|c| c.driver.display_name()).unwrap_or("SQL");
         let single_line_status = self
             .status_message
             .lines()
@@ -3243,15 +3294,13 @@ impl QuerynWorkspace {
                                 .child("READ-ONLY"),
                         )
                     })
-                    .child(
-                        Icon::new(IconName::Database)
-                            .size_3p5()
-                            .text_color(if connected_count > 0 {
-                                theme.success
-                            } else {
-                                theme.muted_foreground
-                            }),
-                    )
+                    .child(Icon::new(IconName::Database).size_3p5().text_color(
+                        if connected_count > 0 {
+                            theme.success
+                        } else {
+                            theme.muted_foreground
+                        },
+                    ))
                     .child(format!("{active_driver_label} · {connected_count} active")),
             )
     }

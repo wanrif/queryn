@@ -27,8 +27,7 @@ pub struct HistoryPanelView {
 
 impl HistoryPanelView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Filter history…"));
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder("Filter history…"));
         let search_sub = cx.subscribe(&search_input, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -195,11 +194,9 @@ impl Render for HistoryPanelView {
                                         })
                                         .size_3p5()
                                         .flex_none()
-                                        .text_color(if is_ok {
-                                            theme.success
-                                        } else {
-                                            theme.danger
-                                        }),
+                                        .text_color(
+                                            if is_ok { theme.success } else { theme.danger },
+                                        ),
                                     ),
                             )
                             .child(Label::new(preview).text_xs())

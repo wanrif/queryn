@@ -64,9 +64,7 @@ pub fn validate_default_expression(expr: &str) -> std::result::Result<(), String
         return Ok(());
     }
     if trimmed.contains(';') || trimmed.contains("--") || trimmed.contains("/*") {
-        return Err(
-            "Default expression cannot contain ';', '--', or '/*'.".to_string(),
-        );
+        return Err("Default expression cannot contain ';', '--', or '/*'.".to_string());
     }
     Ok(())
 }
@@ -124,15 +122,23 @@ mod tests {
     #[test]
     fn flags_non_transactional_statements() {
         assert!(cannot_run_in_transaction("DROP DATABASE \"foo\";"));
-        assert!(cannot_run_in_transaction("CREATE DATABASE \"bar\" ENCODING 'UTF8';"));
+        assert!(cannot_run_in_transaction(
+            "CREATE DATABASE \"bar\" ENCODING 'UTF8';"
+        ));
         assert!(cannot_run_in_transaction(
             "CREATE INDEX CONCURRENTLY idx_a ON public.t (a);"
         ));
         assert!(cannot_run_in_transaction("VACUUM ANALYZE public.t;"));
 
-        assert!(!cannot_run_in_transaction("CREATE TABLE public.t (id int);"));
-        assert!(!cannot_run_in_transaction("ALTER TABLE public.t ADD COLUMN x text;"));
-        assert!(!cannot_run_in_transaction("CREATE INDEX idx_a ON public.t (a);"));
+        assert!(!cannot_run_in_transaction(
+            "CREATE TABLE public.t (id int);"
+        ));
+        assert!(!cannot_run_in_transaction(
+            "ALTER TABLE public.t ADD COLUMN x text;"
+        ));
+        assert!(!cannot_run_in_transaction(
+            "CREATE INDEX idx_a ON public.t (a);"
+        ));
     }
 
     #[test]

@@ -69,17 +69,14 @@ struct PgCancelHandle {
 impl CancelHandle for PgCancelHandle {
     async fn cancel(&self) -> Result<()> {
         match self.config.ssl_mode {
-            SslMode::Disable => self
-                .token
-                .cancel_query(NoTls)
-                .await
-                .map_err(|e| QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e)))),
+            SslMode::Disable => self.token.cancel_query(NoTls).await.map_err(|e| {
+                QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e)))
+            }),
             SslMode::Prefer | SslMode::Require => {
                 let tls_conn = tls::make_rustls_connect(&self.config)?;
-                self.token
-                    .cancel_query(tls_conn)
-                    .await
-                    .map_err(|e| QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e))))
+                self.token.cancel_query(tls_conn).await.map_err(|e| {
+                    QuerynError::Connection(format!("cancel failed: {}", format_pg_error(&e)))
+                })
             }
         }
     }
@@ -196,11 +193,7 @@ impl DbConnection for PgConnection {
         PgConnection::list_constraints(self, schema, table).await
     }
 
-    async fn build_erd_graph(
-        &self,
-        schema: &str,
-        focus_table: Option<&str>,
-    ) -> Result<ErdGraph> {
+    async fn build_erd_graph(&self, schema: &str, focus_table: Option<&str>) -> Result<ErdGraph> {
         PgConnection::introspect_erd(self, schema, focus_table).await
     }
 

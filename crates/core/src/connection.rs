@@ -366,9 +366,7 @@ impl ConnectionConfig {
 
 /// Parse a `postgres://` or `postgresql://` connection string into a [`ConnectionConfig`]
 /// and an optional [`SecretPassword`].
-pub fn parse_connection_string(
-    input: &str,
-) -> Result<(ConnectionConfig, Option<SecretPassword>)> {
+pub fn parse_connection_string(input: &str) -> Result<(ConnectionConfig, Option<SecretPassword>)> {
     let trimmed = input.trim();
     let parsed = Url::parse(trimmed)
         .map_err(|e| QuerynError::InvalidConfig(format!("invalid connection URL: {e}")))?;

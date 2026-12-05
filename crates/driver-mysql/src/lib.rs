@@ -527,11 +527,7 @@ impl DbConnection for MySqlConnection {
         introspect::list_constraints(&mut guard, schema, table).await
     }
 
-    async fn build_erd_graph(
-        &self,
-        schema: &str,
-        focus_table: Option<&str>,
-    ) -> Result<ErdGraph> {
+    async fn build_erd_graph(&self, schema: &str, focus_table: Option<&str>) -> Result<ErdGraph> {
         let mut guard = self.conn.lock().await;
         introspect::build_erd_graph(&mut guard, schema, focus_table).await
     }
@@ -658,8 +654,9 @@ impl DbConnection for MySqlConnection {
 
         for tbl in tables {
             let sql = format!("SELECT * FROM {}", d.quote_qualified(database, &tbl.name));
-            let safe_tbl =
-                tbl.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+            let safe_tbl = tbl
+                .name
+                .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
             let file_path = dest_dir.join(format!("{database}.{safe_tbl}.{ext}"));
             let n = if as_json {
                 self.export_query_to_json(&sql, &file_path).await?
@@ -692,8 +689,7 @@ impl DbConnection for MySqlConnection {
         let mut total_rows = 0u64;
         for tbl in &tables {
             let ddl = self.get_object_ddl("table", database, &tbl.name).await?;
-            writeln!(w, "{ddl}\n")
-                .map_err(|e| QuerynError::Storage(format!("write ddl: {e}")))?;
+            writeln!(w, "{ddl}\n").map_err(|e| QuerynError::Storage(format!("write ddl: {e}")))?;
 
             let sql = format!("SELECT * FROM {}", d.quote_qualified(database, &tbl.name));
             let mut guard = self.conn.lock().await;
@@ -777,7 +773,11 @@ pub fn parse_mysql_explain_json(raw_json: &str) -> ExplainPlan {
     let mut children = Vec::new();
     let total_cost = parsed
         .pointer("/query_block/cost_info/query_cost")
-        .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64()));
+        .and_then(|v| {
+            v.as_str()
+                .and_then(|s| s.parse::<f64>().ok())
+                .or_else(|| v.as_f64())
+        });
 
     if let Some(qb) = parsed.get("query_block") {
         collect_mysql_plan_nodes(qb, &mut children);
@@ -848,9 +848,11 @@ fn collect_mysql_plan_nodes(val: &serde_json::Value, out: &mut Vec<PlanNode>) {
             alias: None,
             index_name: key,
             startup_cost: None,
-            total_cost: tbl
-                .pointer("/cost_info/read_cost")
-                .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64())),
+            total_cost: tbl.pointer("/cost_info/read_cost").and_then(|v| {
+                v.as_str()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .or_else(|| v.as_f64())
+            }),
             plan_rows: rows,
             actual_rows,
             actual_total_time_ms: actual_time,

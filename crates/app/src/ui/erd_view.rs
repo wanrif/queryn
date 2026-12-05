@@ -216,11 +216,15 @@ impl ErdView {
         let mut seen_children = HashSet::new();
 
         for e in edges {
-            if e.from_table == focus && e.to_table != focus && seen_parents.insert(e.to_table.clone())
+            if e.from_table == focus
+                && e.to_table != focus
+                && seen_parents.insert(e.to_table.clone())
             {
                 parents.push(e.to_table.clone());
             }
-            if e.to_table == focus && e.from_table != focus && seen_children.insert(e.from_table.clone())
+            if e.to_table == focus
+                && e.from_table != focus
+                && seen_children.insert(e.from_table.clone())
             {
                 children.push(e.from_table.clone());
             }
@@ -231,7 +235,9 @@ impl ErdView {
 
         // Any remaining tables not directly classified go to the right column.
         for t in tables {
-            if t.name != focus && !seen_parents.contains(&t.name) && !seen_children.contains(&t.name)
+            if t.name != focus
+                && !seen_parents.contains(&t.name)
+                && !seen_children.contains(&t.name)
             {
                 parents.push(t.name.clone());
             }
@@ -446,7 +452,10 @@ fn column_anchor_y(node: &ErdTableNode, top_y: f32, col_name: &str, zoom: f32) -
     if let Some(ix) = node.columns.iter().position(|c| c.name == col_name) {
         let clamped = ix.min(MAX_VISIBLE_COLS.saturating_sub(1));
         top_y
-            + (CARD_HEADER_H + CARD_PADDING_V * 0.5 + clamped as f32 * CARD_ROW_H + CARD_ROW_H * 0.5)
+            + (CARD_HEADER_H
+                + CARD_PADDING_V * 0.5
+                + clamped as f32 * CARD_ROW_H
+                + CARD_ROW_H * 0.5)
                 * zoom
     } else {
         top_y + CARD_HEADER_H * 0.5 * zoom

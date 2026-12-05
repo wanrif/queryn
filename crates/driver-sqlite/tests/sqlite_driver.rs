@@ -137,10 +137,8 @@ async fn decodes_all_storage_classes_including_blobs_and_mixed_types() {
     .await
     .expect("seed mixed");
 
-    let mut rx = Arc::clone(&conn).execute_streaming(
-        "SELECT id, val FROM mixed ORDER BY id".into(),
-        100,
-    );
+    let mut rx =
+        Arc::clone(&conn).execute_streaming("SELECT id, val FROM mixed ORDER BY id".into(), 100);
     let mut cols = Vec::new();
     let mut rows = Vec::new();
     while let Some(ev) = rx.recv().await {
@@ -362,10 +360,8 @@ async fn staged_edits_with_pk_and_rowid_and_atomic_rollback() {
     assert!(err.is_err());
 
     // Confirm row 99 was rolled back
-    let mut rx = Arc::clone(&conn).execute_streaming(
-        "SELECT COUNT(*) FROM items WHERE id = 99".into(),
-        10,
-    );
+    let mut rx =
+        Arc::clone(&conn).execute_streaming("SELECT COUNT(*) FROM items WHERE id = 99".into(), 10);
     let mut count = -1i64;
     while let Some(ev) = rx.recv().await {
         if let QueryEvent::Rows(b) = ev
@@ -393,7 +389,16 @@ async fn ddl_export_backup_explain_and_read_only_mode() {
         "CREATE TABLE products (id INTEGER PRIMARY KEY, title TEXT NOT NULL);".into(),
         d.ddl_add_column("main", "products", "price", "REAL", false, Some("0.0")),
         d.ddl_rename_column("main", "products", "title", "name"),
-        d.ddl_create_index("main", "products", "idx_products_name", &["name".into()], false, false, None, None),
+        d.ddl_create_index(
+            "main",
+            "products",
+            "idx_products_name",
+            &["name".into()],
+            false,
+            false,
+            None,
+            None,
+        ),
     ])
     .await
     .expect("ddl script");
@@ -461,7 +466,10 @@ async fn ddl_export_backup_explain_and_read_only_mode() {
         true,
         false,
     );
-    let ro_conn = SqliteDriver.connect(&ro_cfg, None).await.expect("ro connect");
+    let ro_conn = SqliteDriver
+        .connect(&ro_cfg, None)
+        .await
+        .expect("ro connect");
     assert!(
         ro_conn
             .execute_batch("INSERT INTO products (id, name, price) VALUES (3, 'Fail', 1.0);")

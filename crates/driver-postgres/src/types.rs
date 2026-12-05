@@ -203,55 +203,37 @@ fn decode_cell(row: &Row, idx: usize, ty: &Type) -> CellValue {
         Type::TEXT_ARRAY | Type::VARCHAR_ARRAY | Type::NAME_ARRAY => {
             decode_opt::<Vec<Option<String>>, _>(row, idx, ty, |arr| format_array(arr, |s| s))
         }
-        Type::INT2_ARRAY => {
-            decode_opt::<Vec<Option<i16>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |n| n.to_string())
-            })
-        }
-        Type::INT4_ARRAY => {
-            decode_opt::<Vec<Option<i32>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |n| n.to_string())
-            })
-        }
-        Type::INT8_ARRAY => {
-            decode_opt::<Vec<Option<i64>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |n| n.to_string())
-            })
-        }
-        Type::BOOL_ARRAY => {
-            decode_opt::<Vec<Option<bool>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |b| b.to_string())
-            })
-        }
-        Type::FLOAT4_ARRAY => {
-            decode_opt::<Vec<Option<f32>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |f| f.to_string())
-            })
-        }
-        Type::FLOAT8_ARRAY => {
-            decode_opt::<Vec<Option<f64>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |f| f.to_string())
-            })
-        }
-        Type::UUID_ARRAY => {
-            decode_opt::<Vec<Option<Uuid>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |u| u.to_string())
-            })
-        }
-        Type::NUMERIC_ARRAY => {
-            decode_opt::<Vec<Option<PgNumericText>>, _>(row, idx, ty, |arr| {
-                format_array(arr, |n| n.0)
-            })
-        }
+        Type::INT2_ARRAY => decode_opt::<Vec<Option<i16>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |n| n.to_string())
+        }),
+        Type::INT4_ARRAY => decode_opt::<Vec<Option<i32>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |n| n.to_string())
+        }),
+        Type::INT8_ARRAY => decode_opt::<Vec<Option<i64>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |n| n.to_string())
+        }),
+        Type::BOOL_ARRAY => decode_opt::<Vec<Option<bool>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |b| b.to_string())
+        }),
+        Type::FLOAT4_ARRAY => decode_opt::<Vec<Option<f32>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |f| f.to_string())
+        }),
+        Type::FLOAT8_ARRAY => decode_opt::<Vec<Option<f64>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |f| f.to_string())
+        }),
+        Type::UUID_ARRAY => decode_opt::<Vec<Option<Uuid>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |u| u.to_string())
+        }),
+        Type::NUMERIC_ARRAY => decode_opt::<Vec<Option<PgNumericText>>, _>(row, idx, ty, |arr| {
+            format_array(arr, |n| n.0)
+        }),
         Type::JSON_ARRAY | Type::JSONB_ARRAY => {
             decode_opt::<Vec<Option<serde_json::Value>>, _>(row, idx, ty, |arr| {
                 format_array(arr, |v| v.to_string())
             })
         }
         _ => match ty.kind() {
-            Kind::Range(_) => {
-                decode_opt::<PgRangeText, _>(row, idx, ty, |r| CellValue::Text(r.0))
-            }
+            Kind::Range(_) => decode_opt::<PgRangeText, _>(row, idx, ty, |r| CellValue::Text(r.0)),
             Kind::Array(_) => {
                 decode_opt::<PgGenericArrayText, _>(row, idx, ty, |a| CellValue::Array(a.0))
             }
@@ -364,11 +346,7 @@ fn decode_pg_numeric_binary(raw: &[u8]) -> Result<String, Box<dyn Error + Sync +
                 }
             }
         }
-        let frac_start = if weight < 0 {
-            0
-        } else {
-            (weight + 1) as usize
-        };
+        let frac_start = if weight < 0 { 0 } else { (weight + 1) as usize };
         for &d in digits.iter().skip(frac_start) {
             if frac.len() >= dscale {
                 break;
@@ -433,7 +411,10 @@ fn decode_pg_interval_binary(raw: &[u8]) -> Result<String, Box<dyn Error + Sync 
 
     let mut parts = Vec::new();
     if years != 0 {
-        parts.push(format!("{years} {}", if years.abs() == 1 { "year" } else { "years" }));
+        parts.push(format!(
+            "{years} {}",
+            if years.abs() == 1 { "year" } else { "years" }
+        ));
     }
     if rem_months != 0 {
         parts.push(format!(
@@ -442,7 +423,10 @@ fn decode_pg_interval_binary(raw: &[u8]) -> Result<String, Box<dyn Error + Sync 
         ));
     }
     if days != 0 {
-        parts.push(format!("{days} {}", if days.abs() == 1 { "day" } else { "days" }));
+        parts.push(format!(
+            "{days} {}",
+            if days.abs() == 1 { "day" } else { "days" }
+        ));
     }
     if usec != 0 || parts.is_empty() {
         let neg = usec < 0;
@@ -678,7 +662,9 @@ mod tests {
         // 40-digit number: -123456789012345678901234567890.1234567890
         // Integer part groups (base 10000): 12, 3456, 7890, 1234, 5678, 9012, 3456, 7890 (weight = 7)
         // Fractional groups: 1234, 5678, 9000 (dscale = 10)
-        let groups: [u16; 11] = [12, 3456, 7890, 1234, 5678, 9012, 3456, 7890, 1234, 5678, 9000];
+        let groups: [u16; 11] = [
+            12, 3456, 7890, 1234, 5678, 9012, 3456, 7890, 1234, 5678, 9000,
+        ];
         let mut payload = Vec::new();
         payload.extend_from_slice(&(groups.len() as u16).to_be_bytes());
         payload.extend_from_slice(&7i16.to_be_bytes());
@@ -701,7 +687,10 @@ mod tests {
         let mut tz_buf = Vec::new();
         tz_buf.extend_from_slice(&usec.to_be_bytes());
         tz_buf.extend_from_slice(&tz_west.to_be_bytes());
-        assert_eq!(decode_pg_timetz_binary(&tz_buf).unwrap(), "14:30:05.5+07:00");
+        assert_eq!(
+            decode_pg_timetz_binary(&tz_buf).unwrap(),
+            "14:30:05.5+07:00"
+        );
 
         // interval: 1 year 2 mons 3 days 04:05:06
         let mut iv_buf = Vec::new();
@@ -732,7 +721,10 @@ mod tests {
 
     #[test]
     fn range_binary_decoder_handles_int4range_and_empty() {
-        assert_eq!(decode_pg_range_binary(&Type::INT4_RANGE, &[0x01]).unwrap(), "empty");
+        assert_eq!(
+            decode_pg_range_binary(&Type::INT4_RANGE, &[0x01]).unwrap(),
+            "empty"
+        );
         // [1,10)
         let mut buf = vec![0x02]; // RANGE_LB_INC
         buf.extend_from_slice(&4i32.to_be_bytes());

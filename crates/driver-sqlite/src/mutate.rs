@@ -193,8 +193,10 @@ pub fn commit_staged_mutations(conn: &mut Connection, mutations: &[StagedMutatio
                     idx + 1
                 ))
             })?;
-        if matches!(m, StagedMutation::Update { .. } | StagedMutation::Delete { .. })
-            && affected == 0
+        if matches!(
+            m,
+            StagedMutation::Update { .. } | StagedMutation::Delete { .. }
+        ) && affected == 0
         {
             return Err(QuerynError::Query(format!(
                 "Staged change #{} matched 0 rows (row may have been modified or deleted; rolled back).",

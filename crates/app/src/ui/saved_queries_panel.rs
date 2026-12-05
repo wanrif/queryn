@@ -200,7 +200,9 @@ impl Render for SavedQueriesPanelView {
                                             .items_center()
                                             .justify_between()
                                             .gap_1()
-                                            .child(Label::new(q.name.clone()).text_xs().font_medium())
+                                            .child(
+                                                Label::new(q.name.clone()).text_xs().font_medium(),
+                                            )
                                             .child(
                                                 Button::new(SharedString::from(format!(
                                                     "del-saved-q-{id}"

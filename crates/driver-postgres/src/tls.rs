@@ -43,9 +43,13 @@ pub fn make_rustls_connect(cfg: &ConnectionConfig) -> Result<MakeRustlsConnect> 
         .filter(|s| !s.is_empty())
     {
         let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(ca_path)
-            .map_err(|e| QuerynError::Connection(format!("failed to read SSL root CA '{ca_path}': {e}")))?
+            .map_err(|e| {
+                QuerynError::Connection(format!("failed to read SSL root CA '{ca_path}': {e}"))
+            })?
             .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| QuerynError::Connection(format!("invalid PEM in SSL root CA '{ca_path}': {e}")))?;
+            .map_err(|e| {
+                QuerynError::Connection(format!("invalid PEM in SSL root CA '{ca_path}': {e}"))
+            })?;
         let (added, _) = roots.add_parsable_certificates(certs);
         if added == 0 {
             return Err(QuerynError::Connection(format!(
@@ -72,9 +76,17 @@ pub fn make_rustls_connect(cfg: &ConnectionConfig) -> Result<MakeRustlsConnect> 
             .filter(|s| !s.is_empty()),
     ) {
         let cert_chain: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert_path)
-            .map_err(|e| QuerynError::Connection(format!("failed to read SSL client cert '{cert_path}': {e}")))?
+            .map_err(|e| {
+                QuerynError::Connection(format!(
+                    "failed to read SSL client cert '{cert_path}': {e}"
+                ))
+            })?
             .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| QuerynError::Connection(format!("invalid PEM in SSL client cert '{cert_path}': {e}")))?;
+            .map_err(|e| {
+                QuerynError::Connection(format!(
+                    "invalid PEM in SSL client cert '{cert_path}': {e}"
+                ))
+            })?;
         let key = PrivateKeyDer::from_pem_file(key_path).map_err(|e| {
             QuerynError::Connection(format!("failed to read SSL client key '{key_path}': {e}"))
         })?;

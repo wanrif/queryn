@@ -110,10 +110,16 @@ fn parse_plan_node(v: &serde_json::Value) -> Result<PlanNode> {
 
     Ok(PlanNode {
         node_type,
-        relation_name: v.get("Relation Name").and_then(|x| x.as_str()).map(str::to_string),
+        relation_name: v
+            .get("Relation Name")
+            .and_then(|x| x.as_str())
+            .map(str::to_string),
         schema: v.get("Schema").and_then(|x| x.as_str()).map(str::to_string),
         alias: v.get("Alias").and_then(|x| x.as_str()).map(str::to_string),
-        index_name: v.get("Index Name").and_then(|x| x.as_str()).map(str::to_string),
+        index_name: v
+            .get("Index Name")
+            .and_then(|x| x.as_str())
+            .map(str::to_string),
         startup_cost: v.get("Startup Cost").and_then(|x| x.as_f64()),
         total_cost: v.get("Total Cost").and_then(|x| x.as_f64()),
         plan_rows: v.get("Plan Rows").and_then(|x| x.as_f64()),
@@ -123,7 +129,10 @@ fn parse_plan_node(v: &serde_json::Value) -> Result<PlanNode> {
         shared_hit_blocks: v.get("Shared Hit Blocks").and_then(|x| x.as_i64()),
         shared_read_blocks: v.get("Shared Read Blocks").and_then(|x| x.as_i64()),
         filter: v.get("Filter").and_then(|x| x.as_str()).map(str::to_string),
-        index_cond: v.get("Index Cond").and_then(|x| x.as_str()).map(str::to_string),
+        index_cond: v
+            .get("Index Cond")
+            .and_then(|x| x.as_str())
+            .map(str::to_string),
         children,
     })
 }

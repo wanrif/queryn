@@ -20,11 +20,7 @@ impl SshTunnelGuard {
 
     /// Start an SSH local port forward to `remote_host:remote_port` and wait until the local
     /// listener is accepting connections.
-    pub async fn start(
-        ssh: &SshTunnelConfig,
-        remote_host: &str,
-        remote_port: u16,
-    ) -> Result<Self> {
+    pub async fn start(ssh: &SshTunnelConfig, remote_host: &str, remote_port: u16) -> Result<Self> {
         let ssh_host = ssh.host.trim().to_string();
         let ssh_user = ssh.username.trim().to_string();
         if ssh_host.is_empty() || ssh_user.is_empty() {

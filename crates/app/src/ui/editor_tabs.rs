@@ -206,14 +206,12 @@ impl QueryTab {
         cx: &mut Context<Self>,
     ) -> Self {
         let initial_sql = initial_sql.into();
-        let initial_target = binding
-            .id
-            .zip(binding.database.clone().or_else(|| {
-                binding
-                    .connection
-                    .as_ref()
-                    .map(|c| c.database_name().to_string())
-            }));
+        let initial_target = binding.id.zip(binding.database.clone().or_else(|| {
+            binding
+                .connection
+                .as_ref()
+                .map(|c| c.database_name().to_string())
+        }));
         let shared_completion_target = Arc::new(RwLock::new(initial_target));
         let provider = Rc::new(SqlCompletionProvider::new(
             schema_browser.clone(),
@@ -244,13 +242,12 @@ impl QueryTab {
             state
         });
 
-        let delegate = ResultTableDelegate::new().with_action_handler(Rc::new(
-            move |action, window, cx| {
+        let delegate =
+            ResultTableDelegate::new().with_action_handler(Rc::new(move |action, window, cx| {
                 if let Some(tab) = tab_weak.upgrade() {
                     tab.update(cx, |this, cx| this.handle_grid_action(action, window, cx));
                 }
-            },
-        ));
+            }));
 
         let table_state = cx.new(|cx| {
             TableState::new(delegate, window, cx)
@@ -462,8 +459,10 @@ impl QueryTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let where_input = cx.new(|cx| InputState::new(window, cx).placeholder("WHERE clause (e.g. id > 10)"));
-        let order_input = cx.new(|cx| InputState::new(window, cx).placeholder("ORDER BY (e.g. id DESC)"));
+        let where_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("WHERE clause (e.g. id > 10)"));
+        let order_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("ORDER BY (e.g. id DESC)"));
         self.table_state.update(cx, |tbl, _| {
             tbl.delegate_mut()
                 .set_target_table(Some((schema.clone(), table.clone())));
@@ -481,10 +480,9 @@ impl QueryTab {
         // Fetch primary key columns in the background for safe UPDATE / DELETE commits.
         if let Some(pg) = self.connection.clone() {
             cx.spawn(async move |this, cx| {
-                let res = runtime::run_on_tokio(async move {
-                    pg.list_columns(&schema, &table).await
-                })
-                .await;
+                let res =
+                    runtime::run_on_tokio(async move { pg.list_columns(&schema, &table).await })
+                        .await;
                 if let Ok(cols) = res {
                     let pks: Vec<String> = cols
                         .into_iter()
@@ -994,10 +992,9 @@ impl QueryTab {
 
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let res = runtime::run_on_tokio(async move {
-                pg.commit_staged_mutations(&mutations).await
-            })
-            .await;
+            let res =
+                runtime::run_on_tokio(async move { pg.commit_staged_mutations(&mutations).await })
+                    .await;
 
             let _ = window_handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |tab, cx| {
@@ -1042,7 +1039,11 @@ impl QueryTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.connection.as_ref().is_some_and(|c| c.config().read_only) {
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.config().read_only)
+        {
             cx.emit(QueryTabEvent::Notify {
                 kind: ToastKind::Error,
                 title: "Read-Only Connection".into(),
@@ -1134,14 +1135,13 @@ impl QueryTab {
                 del.set_selection_rect((ed.vis_row, ed.vis_col), (ed.vis_row, ed.vis_col));
                 del.move_selection(dr, dc, false);
                 let next = del.selection_bounds().and_then(|((r, c), _)| {
-                    del.resolve_visible_cell(r, c).map(|(ar, ac)| (r, c, ar, ac))
+                    del.resolve_visible_cell(r, c)
+                        .map(|(ar, ac)| (r, c, ar, ac))
                 });
                 cx.notify();
                 next
             });
-            if open_next
-                && let Some((vr, vc, ar, ac)) = next_target
-            {
+            if open_next && let Some((vr, vc, ar, ac)) = next_target {
                 self.start_inline_cell_edit(vr, vc, ar, ac, window, cx);
                 return;
             }
@@ -1160,7 +1160,11 @@ impl QueryTab {
     }
 
     fn revert_single_cell(&mut self, actual_row: usize, col_ix: usize, cx: &mut Context<Self>) {
-        let Some(orig_val) = self.staged_edits.original_cells.remove(&(actual_row, col_ix)) else {
+        let Some(orig_val) = self
+            .staged_edits
+            .original_cells
+            .remove(&(actual_row, col_ix))
+        else {
             return;
         };
         self.staged_edits.edited_cells.remove(&(actual_row, col_ix));
@@ -1255,7 +1259,9 @@ impl QueryTab {
                 .entry((actual_row, col_ix))
                 .or_insert(current_val);
             if *orig == new_value {
-                self.staged_edits.original_cells.remove(&(actual_row, col_ix));
+                self.staged_edits
+                    .original_cells
+                    .remove(&(actual_row, col_ix));
                 self.staged_edits.edited_cells.remove(&(actual_row, col_ix));
                 is_dirty_now = false;
             } else {
@@ -1405,7 +1411,9 @@ impl QueryTab {
             true
         };
         self.table_state.update(cx, |table, cx| {
-            table.delegate_mut().set_row_deleted(actual_row, now_deleted);
+            table
+                .delegate_mut()
+                .set_row_deleted(actual_row, now_deleted);
             table.refresh(cx);
         });
         cx.notify();
@@ -1558,8 +1566,8 @@ impl QueryTab {
         cx.notify();
 
         let task = cx.spawn(async move |this, cx| {
-            let res = runtime::run_on_tokio(async move { pg.explain_query(&sql, analyze).await })
-                .await;
+            let res =
+                runtime::run_on_tokio(async move { pg.explain_query(&sql, analyze).await }).await;
 
             let _ = this.update(cx, |tab, cx| {
                 tab.is_running = false;
@@ -1847,7 +1855,9 @@ impl QueryTab {
             cx.emit(QueryTabEvent::Notify {
                 kind: ToastKind::Error,
                 title: "Read-Only Connection".into(),
-                message: "Only read-only queries (SELECT, EXPLAIN, SHOW) are allowed on this connection.".into(),
+                message:
+                    "Only read-only queries (SELECT, EXPLAIN, SHOW) are allowed on this connection."
+                        .into(),
             });
             return;
         }
@@ -1923,10 +1933,11 @@ impl QueryTab {
                 }
             }
 
-            let Ok(mut rx) = runtime::try_run_on_tokio(async move {
-                pg.execute_streaming(sql_for_exec, row_limit)
-            })
-            .await
+            let Ok(mut rx) =
+                runtime::try_run_on_tokio(
+                    async move { pg.execute_streaming(sql_for_exec, row_limit) },
+                )
+                .await
             else {
                 let _ = this.update(cx, |tab, cx| {
                     tab.is_running = false;
@@ -2090,7 +2101,11 @@ impl QueryTab {
                             .xsmall()
                             .disabled(self.is_running || !has_conn)
                             .icon(IconName::Play)
-                            .label(if self.is_running { "Running…" } else { "Run (Ctrl+Enter)" })
+                            .label(if self.is_running {
+                                "Running…"
+                            } else {
+                                "Run (Ctrl+Enter)"
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.run_smart(cx);
                             })),
@@ -2286,15 +2301,13 @@ impl QueryTab {
                             .h_flex()
                             .gap_1p5()
                             .items_center()
-                            .child(
-                                Icon::new(IconName::Database)
-                                    .size_3p5()
-                                    .text_color(if has_conn {
-                                        theme.success
-                                    } else {
-                                        theme.muted_foreground
-                                    }),
-                            )
+                            .child(Icon::new(IconName::Database).size_3p5().text_color(
+                                if has_conn {
+                                    theme.success
+                                } else {
+                                    theme.muted_foreground
+                                },
+                            ))
                             .child(
                                 Label::new(match (&self.connection_name, &self.database_name) {
                                     (Some(srv), Some(db)) => format!("{srv} / {db}"),
@@ -2322,11 +2335,7 @@ impl QueryTab {
     }
 
     fn copy_selected_cells(&mut self, cx: &mut Context<Self>) {
-        let copied = self
-            .table_state
-            .read(cx)
-            .delegate()
-            .selected_range_as_tsv();
+        let copied = self.table_state.read(cx).delegate().selected_range_as_tsv();
         let Some((text, rows, cols)) = copied else {
             return;
         };
@@ -2344,7 +2353,11 @@ impl QueryTab {
     }
 
     fn paste_clipboard_into_selection(&mut self, cx: &mut Context<Self>) {
-        if self.connection.as_ref().is_some_and(|c| c.config().read_only) {
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.config().read_only)
+        {
             cx.emit(QueryTabEvent::Notify {
                 kind: ToastKind::Error,
                 title: "Read-Only Connection".into(),
@@ -2363,11 +2376,7 @@ impl QueryTab {
             return;
         }
 
-        let Some(((r0, c0), (r1, c1))) = self
-            .table_state
-            .read(cx)
-            .delegate()
-            .selection_bounds()
+        let Some(((r0, c0), (r1, c1))) = self.table_state.read(cx).delegate().selection_bounds()
         else {
             return;
         };
@@ -2433,7 +2442,13 @@ impl QueryTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.table_state.read(cx).delegate().inline_editor().is_some() {
+        if self
+            .table_state
+            .read(cx)
+            .delegate()
+            .inline_editor()
+            .is_some()
+        {
             return;
         }
         let key = ev.keystroke.key.as_str();
@@ -2471,7 +2486,8 @@ impl QueryTab {
                     let tbl = self.table_state.read(cx);
                     let del = tbl.delegate();
                     del.selection_bounds().and_then(|((r, c), _)| {
-                        del.resolve_visible_cell(r, c).map(|(ar, ac)| (r, c, ar, ac))
+                        del.resolve_visible_cell(r, c)
+                            .map(|(ar, ac)| (r, c, ar, ac))
                     })
                 };
                 if let Some((vr, vc, ar, ac)) = target {
@@ -3147,27 +3163,19 @@ impl QueryTab {
                                 .h(px(3.))
                                 .rounded(px(2.))
                                 .bg(theme.border)
-                                .child(
-                                    div()
-                                        .w(relative(pct / 100.0))
-                                        .h_full()
-                                        .rounded(px(2.))
-                                        .bg(if pct > 50.0 {
-                                            theme.danger
-                                        } else if pct > 20.0 {
-                                            theme.warning
-                                        } else {
-                                            theme.primary
-                                        }),
-                                ),
+                                .child(div().w(relative(pct / 100.0)).h_full().rounded(px(2.)).bg(
+                                    if pct > 50.0 {
+                                        theme.danger
+                                    } else if pct > 20.0 {
+                                        theme.warning
+                                    } else {
+                                        theme.primary
+                                    },
+                                )),
                         )
                     })
                     .when_some(detail, |el, d| {
-                        el.child(
-                            Label::new(d)
-                                .text_xs()
-                                .text_color(theme.muted_foreground),
-                        )
+                        el.child(Label::new(d).text_xs().text_color(theme.muted_foreground))
                     })
             }))
     }
@@ -3376,16 +3384,12 @@ impl Render for QueryTab {
                                             }),
                                         ))
                                         .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .h_full()
-                                                .child(
-                                                    Editor::new(&self.editor_state)
-                                                        .h(relative(1.))
-                                                        .w_full()
-                                                        .bordered(false),
-                                                ),
+                                            div().flex_1().min_w_0().h_full().child(
+                                                Editor::new(&self.editor_state)
+                                                    .h(relative(1.))
+                                                    .w_full()
+                                                    .bordered(false),
+                                            ),
                                         )
                                 }),
                         )

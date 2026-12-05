@@ -12,7 +12,10 @@ fn master_table_for_schema(schema: &str) -> String {
     if schema.eq_ignore_ascii_case("temp") {
         "sqlite_temp_master".to_string()
     } else {
-        format!("{}.sqlite_master", DriverDialect::sqlite().quote_ident(schema))
+        format!(
+            "{}.sqlite_master",
+            DriverDialect::sqlite().quote_ident(schema)
+        )
     }
 }
 
@@ -68,8 +71,7 @@ pub fn list_objects(
 
     let mut out = Vec::new();
     for r in rows {
-        let (name, ddl_opt) =
-            r.map_err(|e| QuerynError::Query(format!("read object row: {e}")))?;
+        let (name, ddl_opt) = r.map_err(|e| QuerynError::Query(format!("read object row: {e}")))?;
         let signature = ddl_opt.as_deref().and_then(extract_table_flags);
         out.push(DbObjectInfo {
             schema: schema.to_string(),
@@ -102,12 +104,16 @@ fn extract_table_flags(ddl: &str) -> Option<String> {
 pub fn list_columns(conn: &Connection, schema: &str, table: &str) -> Result<Vec<ColumnMeta>> {
     // Load FK map first: from_col -> "target_table.target_col"
     let mut fk_map: HashMap<String, String> = HashMap::new();
-    let fk_sql = format!("PRAGMA {}.foreign_key_list({})", quote(schema), quote(table));
+    let fk_sql = format!(
+        "PRAGMA {}.foreign_key_list({})",
+        quote(schema),
+        quote(table)
+    );
     if let Ok(mut fk_stmt) = conn.prepare(&fk_sql)
         && let Ok(fk_rows) = fk_stmt.query_map([], |r| {
             Ok((
-                r.get::<_, String>(2)?, // table
-                r.get::<_, String>(3)?, // from
+                r.get::<_, String>(2)?,         // table
+                r.get::<_, String>(3)?,         // from
                 r.get::<_, Option<String>>(4)?, // to
             ))
         })
@@ -128,12 +134,12 @@ pub fn list_columns(conn: &Connection, schema: &str, table: &str) -> Result<Vec<
     let rows = stmt
         .query_map([], |r| {
             Ok((
-                r.get::<_, String>(1)?,          // name
-                r.get::<_, String>(2)?,          // type
-                r.get::<_, i64>(3)?,             // notnull
-                r.get::<_, Option<String>>(4)?,  // dflt_value
-                r.get::<_, i64>(5)?,             // pk (>0 if part of PK)
-                r.get::<_, i64>(6)?,             // hidden (0=normal, 1=hidden, 2=virtual, 3=stored)
+                r.get::<_, String>(1)?,         // name
+                r.get::<_, String>(2)?,         // type
+                r.get::<_, i64>(3)?,            // notnull
+                r.get::<_, Option<String>>(4)?, // dflt_value
+                r.get::<_, i64>(5)?,            // pk (>0 if part of PK)
+                r.get::<_, i64>(6)?,            // hidden (0=normal, 1=hidden, 2=virtual, 3=stored)
             ))
         })
         .map_err(|e| QuerynError::Query(format!("table_xinfo query: {e}")))?;
@@ -173,9 +179,9 @@ pub fn list_indexes(conn: &Connection, schema: &str, table: &str) -> Result<Vec<
     let rows = stmt
         .query_map([], |r| {
             Ok((
-                r.get::<_, String>(1)?, // name
+                r.get::<_, String>(1)?,   // name
                 r.get::<_, i64>(2)? != 0, // unique
-                r.get::<_, String>(3)?, // origin: 'c', 'u', 'pk'
+                r.get::<_, String>(3)?,   // origin: 'c', 'u', 'pk'
                 r.get::<_, i64>(4)? != 0, // partial
             ))
         })
@@ -250,7 +256,11 @@ pub fn list_constraints(
     }
 
     // Foreign keys
-    let fk_sql = format!("PRAGMA {}.foreign_key_list({})", quote(schema), quote(table));
+    let fk_sql = format!(
+        "PRAGMA {}.foreign_key_list({})",
+        quote(schema),
+        quote(table)
+    );
     if let Ok(mut fk_stmt) = conn.prepare(&fk_sql)
         && let Ok(fk_rows) = fk_stmt.query_map([], |r| {
             Ok((

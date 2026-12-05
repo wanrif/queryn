@@ -187,15 +187,17 @@ pub async fn list_indexes(conn: &mut Conn, database: &str, table: &str) -> Resul
 
     let mut grouped: BTreeMap<String, IndexMeta> = BTreeMap::new();
     for (idx_name, non_unique, col_name, idx_type) in rows {
-        let entry = grouped.entry(idx_name.clone()).or_insert_with(|| IndexMeta {
-            name: idx_name.clone(),
-            columns: Vec::new(),
-            is_unique: non_unique == 0,
-            is_primary: idx_name.eq_ignore_ascii_case("PRIMARY"),
-            method: idx_type.to_ascii_lowercase(),
-            predicate: None,
-            definition: String::new(),
-        });
+        let entry = grouped
+            .entry(idx_name.clone())
+            .or_insert_with(|| IndexMeta {
+                name: idx_name.clone(),
+                columns: Vec::new(),
+                is_unique: non_unique == 0,
+                is_primary: idx_name.eq_ignore_ascii_case("PRIMARY"),
+                method: idx_type.to_ascii_lowercase(),
+                predicate: None,
+                definition: String::new(),
+            });
         entry.columns.push(col_name);
     }
 
@@ -272,17 +274,15 @@ pub async fn build_erd_graph(
 
     let all_edges: Vec<ForeignKeyEdge> = fk_rows
         .into_iter()
-        .map(
-            |(cname, from_t, from_c, to_s, to_t, to_c)| ForeignKeyEdge {
-                constraint_name: cname,
-                from_schema: database.to_string(),
-                from_table: from_t,
-                from_column: from_c,
-                to_schema: to_s,
-                to_table: to_t,
-                to_column: to_c,
-            },
-        )
+        .map(|(cname, from_t, from_c, to_s, to_t, to_c)| ForeignKeyEdge {
+            constraint_name: cname,
+            from_schema: database.to_string(),
+            from_table: from_t,
+            from_column: from_c,
+            to_schema: to_s,
+            to_table: to_t,
+            to_column: to_c,
+        })
         .collect();
 
     let (tables, edges) = if let Some(focus) = focus_table {

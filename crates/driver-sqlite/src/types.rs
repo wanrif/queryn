@@ -77,8 +77,14 @@ mod tests {
     #[test]
     fn decodes_all_sqlite_storage_classes() {
         assert_eq!(value_ref_to_cell(ValueRef::Null), CellValue::Null);
-        assert_eq!(value_ref_to_cell(ValueRef::Integer(-42)), CellValue::Int(-42));
-        assert_eq!(value_ref_to_cell(ValueRef::Real(3.25)), CellValue::Float(3.25));
+        assert_eq!(
+            value_ref_to_cell(ValueRef::Integer(-42)),
+            CellValue::Int(-42)
+        );
+        assert_eq!(
+            value_ref_to_cell(ValueRef::Real(3.25)),
+            CellValue::Float(3.25)
+        );
         assert_eq!(
             value_ref_to_cell(ValueRef::Text(b"hello")),
             CellValue::Text("hello".into())

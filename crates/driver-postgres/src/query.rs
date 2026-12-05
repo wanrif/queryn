@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use futures_util::pin_mut;
 use futures_util::TryStreamExt as _;
+use futures_util::pin_mut;
 use queryn_core::{CellValue, ColumnInfo, QueryEvent, QuerySummary};
 use tokio::sync::mpsc;
 use tokio_postgres::SimpleQueryMessage;
@@ -96,9 +96,8 @@ impl PgConnection {
                                         if !batch.is_empty() {
                                             let _ = tx.send(QueryEvent::Rows(batch)).await;
                                         }
-                                        let _ = tx
-                                            .send(QueryEvent::Error(format_pg_error(&err)))
-                                            .await;
+                                        let _ =
+                                            tx.send(QueryEvent::Error(format_pg_error(&err))).await;
                                         return;
                                     }
                                 }
@@ -203,7 +202,11 @@ async fn run_simple_query(
             let _ = tx
                 .send(QueryEvent::Completed(QuerySummary {
                     rows_loaded: count,
-                    rows_affected: if cols_sent { None } else { Some(total_affected) },
+                    rows_affected: if cols_sent {
+                        None
+                    } else {
+                        Some(total_affected)
+                    },
                     has_more,
                     duration: started.elapsed(),
                     command_tag: None,

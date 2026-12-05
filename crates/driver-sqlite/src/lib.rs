@@ -250,9 +250,8 @@ impl DbConnection for SqliteConnection {
             let guard = match conn_arc.lock() {
                 Ok(g) => g,
                 Err(_) => {
-                    let _ = tx.blocking_send(QueryEvent::Error(
-                        "SQLite connection lock poisoned".into(),
-                    ));
+                    let _ = tx
+                        .blocking_send(QueryEvent::Error("SQLite connection lock poisoned".into()));
                     return;
                 }
             };
@@ -492,11 +491,7 @@ impl DbConnection for SqliteConnection {
             .await
     }
 
-    async fn build_erd_graph(
-        &self,
-        schema: &str,
-        focus_table: Option<&str>,
-    ) -> Result<ErdGraph> {
+    async fn build_erd_graph(&self, schema: &str, focus_table: Option<&str>) -> Result<ErdGraph> {
         let s = schema.to_string();
         let f = focus_table.map(str::to_string);
         self.with_conn(move |c| introspect::build_erd_graph(c, &s, f.as_deref()))
@@ -641,11 +636,16 @@ impl DbConnection for SqliteConnection {
         for schema in schemas {
             let tables = self.list_objects(&schema.name, ObjectKind::Table).await?;
             for tbl in tables {
-                let sql = format!("SELECT * FROM {}", d.quote_qualified(&schema.name, &tbl.name));
-                let safe_schema =
-                    schema.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
-                let safe_table =
-                    tbl.name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+                let sql = format!(
+                    "SELECT * FROM {}",
+                    d.quote_qualified(&schema.name, &tbl.name)
+                );
+                let safe_schema = schema
+                    .name
+                    .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+                let safe_table = tbl
+                    .name
+                    .replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
                 let file_path = dest_dir.join(format!("{safe_schema}.{safe_table}.{ext}"));
                 let n = if as_json {
                     self.export_query_to_json(&sql, &file_path).await?
@@ -683,7 +683,9 @@ impl DbConnection for SqliteConnection {
 
 fn format_sqlite_error(err: &rusqlite::Error) -> String {
     match err {
-        rusqlite::Error::SqliteFailure(e, _) if e.code == rusqlite::ErrorCode::OperationInterrupted => {
+        rusqlite::Error::SqliteFailure(e, _)
+            if e.code == rusqlite::ErrorCode::OperationInterrupted =>
+        {
             "Query cancelled by user (SQLite interrupt)".to_string()
         }
         other => other.to_string(),
@@ -699,11 +701,7 @@ fn build_sqlite_explain_plan(rows: &[(i64, i64, String)], raw_text: String) -> E
             .push((*id, detail.clone()));
     }
 
-    fn build_node(
-        id: i64,
-        detail: String,
-        map: &HashMap<i64, Vec<(i64, String)>>,
-    ) -> PlanNode {
+    fn build_node(id: i64, detail: String, map: &HashMap<i64, Vec<(i64, String)>>) -> PlanNode {
         let upper = detail.to_ascii_uppercase();
         let node_type = if upper.starts_with("SCAN ") && !upper.contains("USING INDEX") {
             "Seq Scan".to_string()

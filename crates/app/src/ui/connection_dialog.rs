@@ -25,7 +25,8 @@ enum TestStatus {
     Error(String),
 }
 
-pub type OnSaveCallback = Rc<dyn Fn(ConnectionConfig, Option<SecretPassword>, &mut Window, &mut App)>;
+pub type OnSaveCallback =
+    Rc<dyn Fn(ConnectionConfig, Option<SecretPassword>, &mut Window, &mut App)>;
 
 /// Persistent form state for the Add / Edit PostgreSQL Connection modal dialog.
 pub struct ConnectionFormState {
@@ -68,8 +69,9 @@ impl ConnectionFormState {
         cx: &mut Context<Self>,
     ) -> Self {
         let conn_string_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("postgres://user:pass@localhost:5432/db or mysql://user:pass@localhost:3306/db")
+            InputState::new(window, cx).placeholder(
+                "postgres://user:pass@localhost:5432/db or mysql://user:pass@localhost:3306/db",
+            )
         });
         let name_input = cx.new(|cx| {
             let s = InputState::new(window, cx).placeholder("My Database");
@@ -159,20 +161,21 @@ impl ConnectionFormState {
         let ssh_enabled = ssh_existing.is_some_and(|s| s.enabled);
         let ssh_host_input = cx.new(|cx| {
             let s = InputState::new(window, cx).placeholder("bastion.example.com");
-            if let Some(h) = ssh_existing.map(|s| s.host.clone()).filter(|h| !h.is_empty()) {
+            if let Some(h) = ssh_existing
+                .map(|s| s.host.clone())
+                .filter(|h| !h.is_empty())
+            {
                 s.default_value(h)
             } else {
                 s
             }
         });
         let ssh_port_input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("22")
-                .default_value(
-                    ssh_existing
-                        .map(|s| s.port.to_string())
-                        .unwrap_or_else(|| "22".into()),
-                )
+            InputState::new(window, cx).placeholder("22").default_value(
+                ssh_existing
+                    .map(|s| s.port.to_string())
+                    .unwrap_or_else(|| "22".into()),
+            )
         });
         let ssh_user_input = cx.new(|cx| {
             let s = InputState::new(window, cx).placeholder("ubuntu");
@@ -195,23 +198,19 @@ impl ConnectionFormState {
         });
 
         let has_custom_certs = existing.is_some_and(|c| {
-            c.ssl_root_cert.is_some()
-                || c.ssl_client_cert.is_some()
-                || c.ssl_client_key.is_some()
+            c.ssl_root_cert.is_some() || c.ssl_client_cert.is_some() || c.ssl_client_key.is_some()
         });
 
         let driver = existing.map(|c| c.driver).unwrap_or(DriverKind::Postgres);
         let sqlite_path_input = cx.new(|cx| {
-            let s = InputState::new(window, cx)
-                .placeholder("/path/to/database.db (or :memory:)");
+            let s = InputState::new(window, cx).placeholder("/path/to/database.db (or :memory:)");
             if let Some(p) = existing.and_then(|c| c.sqlite_path.clone()) {
                 s.default_value(p)
             } else {
                 s
             }
         });
-        let sqlite_create_if_missing =
-            existing.is_none_or(|c| c.sqlite_create_if_missing);
+        let sqlite_create_if_missing = existing.is_none_or(|c| c.sqlite_create_if_missing);
 
         Self {
             editing_id: existing.map(|c| c.id),
@@ -1026,9 +1025,6 @@ pub fn open_connection_dialog(
     });
 
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(title)
-            .w(px(520.))
-            .child(form.clone())
+        dialog.title(title).w(px(520.)).child(form.clone())
     });
 }
