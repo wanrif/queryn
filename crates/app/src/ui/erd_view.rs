@@ -72,6 +72,7 @@ pub struct ErdView {
     connection: Option<Arc<dyn DbConnection>>,
     graph: Option<ErdGraph>,
     selected_table: Option<String>,
+    hovered_table: Option<String>,
     /// World-space `(x, y)` top-left position for each table card.
     card_positions: HashMap<String, Point<f32>>,
     /// Viewport pan offset in screen pixels.
@@ -92,6 +93,7 @@ impl ErdView {
             connection: None,
             graph: None,
             selected_table: None,
+            hovered_table: None,
             card_positions: HashMap::new(),
             pan: point(0.0, 0.0),
             zoom: 1.0,
@@ -114,6 +116,7 @@ impl ErdView {
         self.schema = schema.clone();
         self.focus_table = focus_table.clone();
         self.selected_table = focus_table.clone();
+        self.hovered_table = None;
         self.graph = None;
         self.card_positions.clear();
         self.pan = point(0.0, 0.0);
@@ -213,11 +216,15 @@ impl ErdView {
         let mut seen_children = HashSet::new();
 
         for e in edges {
-            if e.from_table == focus && e.to_table != focus && seen_parents.insert(e.to_table.clone())
+            if e.from_table == focus
+                && e.to_table != focus
+                && seen_parents.insert(e.to_table.clone())
             {
                 parents.push(e.to_table.clone());
             }
-            if e.to_table == focus && e.from_table != focus && seen_children.insert(e.from_table.clone())
+            if e.to_table == focus
+                && e.from_table != focus
+                && seen_children.insert(e.from_table.clone())
             {
                 children.push(e.from_table.clone());
             }
@@ -228,7 +235,9 @@ impl ErdView {
 
         // Any remaining tables not directly classified go to the right column.
         for t in tables {
-            if t.name != focus && !seen_parents.contains(&t.name) && !seen_children.contains(&t.name)
+            if t.name != focus
+                && !seen_parents.contains(&t.name)
+                && !seen_children.contains(&t.name)
             {
                 parents.push(t.name.clone());
             }
@@ -415,11 +424,38 @@ impl ErdView {
     }
 }
 
+fn active_relation_columns(
+    active_table: Option<&str>,
+    edges: &[ForeignKeyEdge],
+) -> (HashSet<(String, String)>, HashSet<String>) {
+    let mut cols = HashSet::new();
+    let mut related_tables = HashSet::new();
+    let Some(active) = active_table else {
+        return (cols, related_tables);
+    };
+    for edge in edges {
+        if edge.from_table == active || edge.to_table == active {
+            cols.insert((edge.from_table.clone(), edge.from_column.clone()));
+            cols.insert((edge.to_table.clone(), edge.to_column.clone()));
+            if edge.from_table != active {
+                related_tables.insert(edge.from_table.clone());
+            }
+            if edge.to_table != active {
+                related_tables.insert(edge.to_table.clone());
+            }
+        }
+    }
+    (cols, related_tables)
+}
+
 fn column_anchor_y(node: &ErdTableNode, top_y: f32, col_name: &str, zoom: f32) -> f32 {
     if let Some(ix) = node.columns.iter().position(|c| c.name == col_name) {
         let clamped = ix.min(MAX_VISIBLE_COLS.saturating_sub(1));
         top_y
-            + (CARD_HEADER_H + CARD_PADDING_V * 0.5 + clamped as f32 * CARD_ROW_H + CARD_ROW_H * 0.5)
+            + (CARD_HEADER_H
+                + CARD_PADDING_V * 0.5
+                + clamped as f32 * CARD_ROW_H
+                + CARD_ROW_H * 0.5)
                 * zoom
     } else {
         top_y + CARD_HEADER_H * 0.5 * zoom
@@ -599,11 +635,17 @@ impl Render for ErdView {
                         .map(|t| (t.name.clone(), t.clone()))
                         .collect();
 
-                    let selected = self.selected_table.clone();
+                    let active_table = self
+                        .hovered_table
+                        .clone()
+                        .or_else(|| self.selected_table.clone());
+                    let (active_rel_cols, related_tables) =
+                        active_relation_columns(active_table.as_deref(), &graph.edges);
                     let edges_for_paint = graph.edges.clone();
                     let positions_for_paint = self.card_positions.clone();
                     let nodes_for_paint = node_map.clone();
-                    let accent_color = theme.primary;
+                    let active_for_paint = active_table.clone();
+                    let accent_color = theme.info;
                     let normal_edge_color = theme.muted_foreground.opacity(0.55);
                     let dot_grid_color = theme.border.opacity(0.45);
 
@@ -679,9 +721,10 @@ impl Render for ErdView {
                                     origin.y + px(y2),
                                 );
 
-                                let is_highlighted = selected.as_deref()
+                                let is_highlighted = active_for_paint.as_deref()
                                     == Some(edge.from_table.as_str())
-                                    || selected.as_deref() == Some(edge.to_table.as_str());
+                                    || active_for_paint.as_deref()
+                                        == Some(edge.to_table.as_str());
                                 let stroke_color = if is_highlighted {
                                     accent_color
                                 } else {
@@ -726,8 +769,12 @@ impl Render for ErdView {
                         let sy = world_pos.y * zoom + pan.y;
 
                         let is_selected = self.selected_table.as_deref() == Some(tbl.name.as_str());
+                        let is_hovered = self.hovered_table.as_deref() == Some(tbl.name.as_str());
+                        let is_related = related_tables.contains(&tbl.name);
                         let is_focus = self.focus_table.as_deref() == Some(tbl.name.as_str());
                         let name_for_down = tbl.name.clone();
+                        let name_for_hover = tbl.name.clone();
+                        let tbl_name_for_cols = tbl.name.clone();
                         let extra_cols = tbl.columns.len().saturating_sub(MAX_VISIBLE_COLS);
 
                         div()
@@ -740,13 +787,30 @@ impl Render for ErdView {
                             .rounded(card_radius)
                             .bg(theme.sidebar)
                             .border_1()
-                            .border_color(if is_selected || is_focus {
+                            .border_color(if is_hovered || is_selected || is_focus {
                                 theme.primary
+                            } else if is_related {
+                                theme.info.opacity(0.75)
                             } else {
                                 theme.border
                             })
                             .shadow_sm()
                             .cursor_grab()
+                            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                                if *hovered {
+                                    if this.hovered_table.as_deref()
+                                        != Some(name_for_hover.as_str())
+                                    {
+                                        this.hovered_table = Some(name_for_hover.clone());
+                                        cx.notify();
+                                    }
+                                } else if this.hovered_table.as_deref()
+                                    == Some(name_for_hover.as_str())
+                                {
+                                    this.hovered_table = None;
+                                    cx.notify();
+                                }
+                            }))
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -811,13 +875,22 @@ impl Render for ErdView {
                                     .overflow_hidden()
                                     .children(tbl.columns.iter().take(MAX_VISIBLE_COLS).map(
                                         |col| {
+                                            let is_active_rel = active_rel_cols
+                                                .contains(&(tbl_name_for_cols.clone(), col.name.clone()));
                                             let badge = if col.is_primary_key && col.is_foreign_key
                                             {
                                                 Some(("PK/FK", theme.warning))
                                             } else if col.is_primary_key {
                                                 Some(("PK", theme.warning))
                                             } else if col.is_foreign_key {
-                                                Some(("FK", theme.primary))
+                                                Some((
+                                                    "FK",
+                                                    if is_active_rel {
+                                                        theme.info
+                                                    } else {
+                                                        theme.primary
+                                                    },
+                                                ))
                                             } else {
                                                 None
                                             };
@@ -830,6 +903,11 @@ impl Render for ErdView {
                                                 .items_center()
                                                 .justify_between()
                                                 .overflow_hidden()
+                                                .when(is_active_rel, |el| {
+                                                    el.bg(theme.info.opacity(0.18))
+                                                        .border_l_2()
+                                                        .border_color(theme.info)
+                                                })
                                                 .child(
                                                     div()
                                                         .h_flex()
@@ -856,6 +934,10 @@ impl Render for ErdView {
                                                                 .overflow_hidden()
                                                                 .whitespace_nowrap()
                                                                 .text_size(row_font)
+                                                                .when(is_active_rel, |el| {
+                                                                    el.font_semibold()
+                                                                        .text_color(theme.foreground)
+                                                                })
                                                                 .child(col.name.clone()),
                                                         ),
                                                 )
@@ -867,7 +949,11 @@ impl Render for ErdView {
                                                             .overflow_hidden()
                                                             .whitespace_nowrap()
                                                             .text_size(row_font)
-                                                            .text_color(theme.muted_foreground)
+                                                            .text_color(if is_active_rel {
+                                                                theme.info
+                                                            } else {
+                                                                theme.muted_foreground
+                                                            })
                                                             .child(
                                                                 short_pg_type(&col.data_type)
                                                                     .to_string(),
@@ -1045,5 +1131,50 @@ impl Render for ErdView {
             } else {
                 div().flex_1().into_any_element()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[::core::prelude::v1::test]
+    fn collects_active_relation_columns_for_both_sides() {
+        let edges = vec![
+            ForeignKeyEdge {
+                constraint_name: "fk_org".into(),
+                from_schema: "public".into(),
+                from_table: "audit_logs".into(),
+                from_column: "organization_id".into(),
+                to_schema: "public".into(),
+                to_table: "organization".into(),
+                to_column: "id".into(),
+            },
+            ForeignKeyEdge {
+                constraint_name: "fk_user".into(),
+                from_schema: "public".into(),
+                from_table: "audit_logs".into(),
+                from_column: "actor_id".into(),
+                to_schema: "public".into(),
+                to_table: "user".into(),
+                to_column: "id".into(),
+            },
+        ];
+
+        let (cols, related) = active_relation_columns(Some("audit_logs"), &edges);
+        assert!(cols.contains(&("audit_logs".into(), "organization_id".into())));
+        assert!(cols.contains(&("audit_logs".into(), "actor_id".into())));
+        assert!(cols.contains(&("organization".into(), "id".into())));
+        assert!(cols.contains(&("user".into(), "id".into())));
+        assert!(!cols.contains(&("audit_logs".into(), "id".into())));
+        assert!(related.contains("organization"));
+        assert!(related.contains("user"));
+
+        let (org_cols, org_related) = active_relation_columns(Some("organization"), &edges);
+        assert_eq!(org_cols.len(), 2);
+        assert!(org_cols.contains(&("organization".into(), "id".into())));
+        assert!(org_cols.contains(&("audit_logs".into(), "organization_id".into())));
+        assert!(org_related.contains("audit_logs"));
+        assert!(!org_related.contains("user"));
     }
 }

@@ -60,9 +60,7 @@ impl DestructiveDdlKind {
         match self {
             Self::DropDatabase { database, .. } => format!("Drop Database \"{database}\""),
             Self::DropSchema { schema, .. } => format!("Drop Schema \"{schema}\""),
-            Self::DropRelation {
-                sql_kind, name, ..
-            } => format!("Drop {sql_kind} \"{name}\""),
+            Self::DropRelation { sql_kind, name, .. } => format!("Drop {sql_kind} \"{name}\""),
             Self::TruncateTable { table, .. } => format!("Truncate Table \"{table}\""),
             Self::TruncateAllTables { schema, .. } => {
                 format!("Truncate All Tables in \"{schema}\"")
@@ -86,9 +84,9 @@ impl DestructiveDdlKind {
             } => format!(
                 "Permanently drop {sql_kind} \"{schema}\".\"{name}\". This cannot be undone."
             ),
-            Self::TruncateTable { schema, table, .. } => format!(
-                "Remove all rows from \"{schema}\".\"{table}\". This cannot be undone."
-            ),
+            Self::TruncateTable { schema, table, .. } => {
+                format!("Remove all rows from \"{schema}\".\"{table}\". This cannot be undone.")
+            }
             Self::TruncateAllTables { schema, .. } => format!(
                 "Remove all rows from every table in schema \"{schema}\". This cannot be undone."
             ),
@@ -100,9 +98,7 @@ impl DestructiveDdlKind {
         match self {
             Self::DropDatabase { database, .. } => Some(database.as_str()),
             Self::DropSchema { schema, .. } => Some(schema.as_str()),
-            Self::DropRelation {
-                sql_kind, name, ..
-            } if sql_kind == "TABLE" => Some(name.as_str()),
+            Self::DropRelation { sql_kind, name, .. } if sql_kind == "TABLE" => Some(name.as_str()),
             _ => None,
         }
     }
@@ -217,9 +213,7 @@ impl DdlConfirmDialog {
             .is_some_and(|c| c.capabilities().supports_dependencies_lookup);
         let dependents_loading = depend_target.is_some() && supports_deps;
 
-        if supports_deps
-            && let (Some(conn), Some((schema, obj))) = (connection, depend_target)
-        {
+        if supports_deps && let (Some(conn), Some((schema, obj))) = (connection, depend_target) {
             cx.spawn(async move |this, cx| {
                 let res = runtime::run_on_tokio(async move {
                     conn.list_dependents(&schema, obj.as_deref()).await
@@ -289,23 +283,20 @@ impl Render for DdlConfirmDialog {
                         .h_flex()
                         .gap_2()
                         .items_center()
-                        .child(
-                            Switch::new("ddl-opt-cascade")
-                                .checked(cascade)
-                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                    match &mut this.kind {
-                                        DestructiveDdlKind::DropSchema { cascade, .. }
-                                        | DestructiveDdlKind::DropRelation { cascade, .. } => {
-                                            *cascade = *checked;
-                                        }
-                                        _ => {}
+                        .child(Switch::new("ddl-opt-cascade").checked(cascade).on_click(
+                            cx.listener(|this, checked: &bool, _, cx| {
+                                match &mut this.kind {
+                                    DestructiveDdlKind::DropSchema { cascade, .. }
+                                    | DestructiveDdlKind::DropRelation { cascade, .. } => {
+                                        *cascade = *checked;
                                     }
-                                    cx.notify();
-                                })),
-                        )
+                                    _ => {}
+                                }
+                                cx.notify();
+                            }),
+                        ))
                         .child(
-                            Label::new("CASCADE (drop dependent objects automatically)")
-                                .text_xs(),
+                            Label::new("CASCADE (drop dependent objects automatically)").text_xs(),
                         ),
                 );
             }
@@ -361,7 +352,8 @@ impl Render for DdlConfirmDialog {
                                                 cascade, ..
                                             }
                                             | DestructiveDdlKind::TruncateAllTables {
-                                                cascade, ..
+                                                cascade,
+                                                ..
                                             } => {
                                                 *cascade = *checked;
                                             }
@@ -549,7 +541,10 @@ mod tests {
             sql_kind: "TABLE".into(),
             cascade: false,
         };
-        assert_eq!(drop_tbl.generate_sql(), "DROP TABLE \"public\".\"users\" RESTRICT;");
+        assert_eq!(
+            drop_tbl.generate_sql(),
+            "DROP TABLE \"public\".\"users\" RESTRICT;"
+        );
         assert_eq!(drop_tbl.required_confirm_name(), Some("users"));
 
         let trunc = DestructiveDdlKind::TruncateTable {

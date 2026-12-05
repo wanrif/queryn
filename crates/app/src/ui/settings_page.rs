@@ -1,3 +1,4 @@
+use crate::drivers::resolve_pg_tool;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
@@ -7,7 +8,6 @@ use gpui_kit::component::theme::ActiveTheme as _;
 use gpui_kit::component::{Icon, Sizable as _, StyledExt as _};
 use gpui_kit::*;
 use queryn_core::{AppSettings, ThemePreference};
-use crate::drivers::resolve_pg_tool;
 
 const ROW_LIMIT_OPTIONS: [usize; 4] = [500, 1_000, 5_000, 10_000];
 
@@ -61,11 +61,7 @@ impl SettingsPageView {
         cx.notify();
     }
 
-    fn update_and_emit(
-        &mut self,
-        f: impl FnOnce(&mut AppSettings),
-        cx: &mut Context<Self>,
-    ) {
+    fn update_and_emit(&mut self, f: impl FnOnce(&mut AppSettings), cx: &mut Context<Self>) {
         f(&mut self.settings);
         cx.emit(SettingsPageEvent::Changed(self.settings.clone()));
         cx.notify();

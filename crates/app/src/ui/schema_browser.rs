@@ -157,8 +157,8 @@ impl SchemaBrowserView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tree_state = cx.new(|cx| TreeState::new(cx));
         let sub = cx.subscribe(&tree_state, Self::on_tree_event);
-        let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Filter tables, views, functions…"));
+        let search_input = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Filter tables, views, functions…"));
         let search_sub = cx.subscribe(&search_input, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 this.rebuild_tree(cx);
@@ -199,6 +199,56 @@ impl SchemaBrowserView {
             .or_default()
             .columns
             .insert((schema, table), columns);
+    }
+
+    /// Collect all cached tables, views, and materialized views across connected databases
+    /// for Quick Search.
+    pub fn cached_relations_for_quick_search(
+        &self,
+    ) -> Vec<(
+        Uuid,
+        String,
+        Arc<dyn DbConnection>,
+        queryn_core::DbObjectInfo,
+    )> {
+        let mut out = Vec::new();
+        for ((conn_id, db_name), cache) in &self.caches {
+            let Some(conn) = self.db_connections.get(&(*conn_id, db_name.clone())) else {
+                continue;
+            };
+            for ((_, kind), objs) in &cache.objects {
+                if !matches!(
+                    kind,
+                    ObjectKind::Table | ObjectKind::View | ObjectKind::MaterializedView
+                ) {
+                    continue;
+                }
+                for obj in objs {
+                    out.push((*conn_id, db_name.clone(), conn.clone(), obj.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Store schema/object metadata fetched on-demand (e.g. by Quick Search) into the cache.
+    pub fn cache_objects(
+        &mut self,
+        conn_id: Uuid,
+        database: &str,
+        conn: Arc<dyn DbConnection>,
+        schema: String,
+        kind: ObjectKind,
+        objects: Vec<queryn_core::DbObjectInfo>,
+    ) {
+        self.db_connections
+            .entry((conn_id, database.to_string()))
+            .or_insert(conn);
+        self.caches
+            .entry((conn_id, database.to_string()))
+            .or_default()
+            .objects
+            .insert((schema, kind), objects);
     }
 
     /// Bind the browser to an active PostgreSQL server connection and load all its databases.
@@ -260,7 +310,11 @@ impl SchemaBrowserView {
     /// Switch the active database on the current server, connecting lazily if needed.
     fn use_database(&mut self, conn_id: Uuid, db_name: String, cx: &mut Context<Self>) {
         self.selected_database.insert(conn_id, db_name.clone());
-        if let Some(pg) = self.db_connections.get(&(conn_id, db_name.clone())).cloned() {
+        if let Some(pg) = self
+            .db_connections
+            .get(&(conn_id, db_name.clone()))
+            .cloned()
+        {
             cx.emit(SchemaBrowserEvent::DatabaseSelected {
                 connection_id: conn_id,
                 database: db_name,
@@ -281,10 +335,11 @@ impl SchemaBrowserView {
 
         cx.spawn(async move |this, cx| {
             let db_for_connect = db_name.clone();
-            let res = runtime::run_on_tokio(async move {
-                server_pg.connect_database(&db_for_connect).await
-            })
-            .await;
+            let res =
+                runtime::run_on_tokio(
+                    async move { server_pg.connect_database(&db_for_connect).await },
+                )
+                .await;
 
             let _ = this.update(cx, |view, cx| {
                 view.loading_ids.remove(&load_key);
@@ -367,8 +422,7 @@ impl SchemaBrowserView {
                             view.loading_ids.remove(&node_owned);
                             match res {
                                 Ok((db_pg, schemas)) => {
-                                    view.db_connections
-                                        .insert(db_key.clone(), db_pg.clone());
+                                    view.db_connections.insert(db_key.clone(), db_pg.clone());
                                     view.caches.entry(db_key).or_default().schemas = Some(schemas);
                                     view.reload_expanded_nodes(conn_id, cx);
                                     view.rebuild_tree(cx);
@@ -556,17 +610,20 @@ impl SchemaBrowserView {
 
     fn rebuild_tree(&mut self, cx: &mut Context<Self>) {
         let Some(conn_id) = self.active_connection_id else {
-            self.tree_state.update(cx, |s, cx| s.set_items(Vec::new(), cx));
+            self.tree_state
+                .update(cx, |s, cx| s.set_items(Vec::new(), cx));
             return;
         };
         if self.server_connection.is_none() {
-            self.tree_state.update(cx, |s, cx| s.set_items(Vec::new(), cx));
+            self.tree_state
+                .update(cx, |s, cx| s.set_items(Vec::new(), cx));
             return;
         }
 
         let Some(dbs) = self.databases.get(&conn_id) else {
             let loading = vec![
-                TreeItem::new(format!("loading|dbs|{conn_id}"), "Loading databases…").disabled(true),
+                TreeItem::new(format!("loading|dbs|{conn_id}"), "Loading databases…")
+                    .disabled(true),
             ];
             self.tree_state.update(cx, |s, cx| s.set_items(loading, cx));
             return;

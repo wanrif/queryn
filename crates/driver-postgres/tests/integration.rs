@@ -204,7 +204,10 @@ async fn streaming_limit_and_100k_csv_json_export() {
     };
 
     // Streaming with row limit stops at 1000 and sets has_more = true.
-    let mut rx = pg.execute_streaming("SELECT g AS id FROM generate_series(1, 5000) g".into(), 1000);
+    let mut rx = pg.execute_streaming(
+        "SELECT g AS id FROM generate_series(1, 5000) g".into(),
+        1000,
+    );
     let mut loaded = 0usize;
     let mut has_more = false;
     while let Some(ev) = rx.recv().await {

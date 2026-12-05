@@ -356,8 +356,11 @@ pub trait DbConnection: Send + Sync {
     }
 
     /// Execute a query and stream columns/rows/summary over a bounded channel.
-    fn execute_streaming(self: Arc<Self>, sql: String, row_limit: usize)
-        -> mpsc::Receiver<QueryEvent>;
+    fn execute_streaming(
+        self: Arc<Self>,
+        sql: String,
+        row_limit: usize,
+    ) -> mpsc::Receiver<QueryEvent>;
 
     /// Execute a raw SQL batch (used for `BEGIN`/`COMMIT`/`ROLLBACK` and simple DDL).
     async fn execute_batch(&self, sql: &str) -> Result<()>;
@@ -385,16 +388,9 @@ pub trait DbConnection: Send + Sync {
     async fn list_columns(&self, schema: &str, table: &str) -> Result<Vec<ColumnMeta>>;
     async fn list_indexes(&self, schema: &str, table: &str) -> Result<Vec<IndexMeta>>;
     async fn list_constraints(&self, schema: &str, table: &str) -> Result<Vec<ConstraintMeta>>;
-    async fn build_erd_graph(
-        &self,
-        schema: &str,
-        focus_table: Option<&str>,
-    ) -> Result<ErdGraph>;
-    async fn list_dependents(
-        &self,
-        schema: &str,
-        object_name: Option<&str>,
-    ) -> Result<Vec<String>>;
+    async fn build_erd_graph(&self, schema: &str, focus_table: Option<&str>) -> Result<ErdGraph>;
+    async fn list_dependents(&self, schema: &str, object_name: Option<&str>)
+    -> Result<Vec<String>>;
     async fn get_object_ddl(&self, kind: &str, schema: &str, name: &str) -> Result<String>;
 
     // -- Export / Backup / Restore --
@@ -427,7 +423,10 @@ mod tests {
 
     #[test]
     fn driver_kind_roundtrip_and_defaults() {
-        assert_eq!(DriverKind::from_str("postgres").unwrap(), DriverKind::Postgres);
+        assert_eq!(
+            DriverKind::from_str("postgres").unwrap(),
+            DriverKind::Postgres
+        );
         assert_eq!(DriverKind::from_str("sqlite").unwrap(), DriverKind::Sqlite);
         assert_eq!(DriverKind::from_str("mariadb").unwrap(), DriverKind::MySql);
         assert_eq!(DriverKind::Postgres.default_port(), Some(5432));

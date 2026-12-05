@@ -53,7 +53,7 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
     }
     let mut out = Vec::with_capacity(hex.len() / 2);
     let bytes = hex.as_bytes();
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         let hi = hex_nibble(pair[0])?;
         let lo = hex_nibble(pair[1])?;
         out.push((hi << 4) | lo);
@@ -77,8 +77,14 @@ mod tests {
     #[test]
     fn decodes_all_sqlite_storage_classes() {
         assert_eq!(value_ref_to_cell(ValueRef::Null), CellValue::Null);
-        assert_eq!(value_ref_to_cell(ValueRef::Integer(-42)), CellValue::Int(-42));
-        assert_eq!(value_ref_to_cell(ValueRef::Real(3.25)), CellValue::Float(3.25));
+        assert_eq!(
+            value_ref_to_cell(ValueRef::Integer(-42)),
+            CellValue::Int(-42)
+        );
+        assert_eq!(
+            value_ref_to_cell(ValueRef::Real(3.25)),
+            CellValue::Float(3.25)
+        );
         assert_eq!(
             value_ref_to_cell(ValueRef::Text(b"hello")),
             CellValue::Text("hello".into())

@@ -428,7 +428,10 @@ mod tests {
     #[test]
     fn cell_to_dump_literal_handles_bytes_null_and_quotes() {
         assert_eq!(cell_to_dump_literal(&CellValue::Null), "NULL");
-        assert_eq!(cell_to_dump_literal(&CellValue::Text("a'b".into())), "'a''b'");
+        assert_eq!(
+            cell_to_dump_literal(&CellValue::Text("a'b".into())),
+            "'a''b'"
+        );
         assert_eq!(
             cell_to_dump_literal(&CellValue::Bytes(vec![0xDE, 0xAD])),
             "'\\xdead'"

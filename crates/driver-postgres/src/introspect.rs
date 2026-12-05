@@ -299,11 +299,7 @@ impl PgConnection {
             .collect())
     }
 
-    pub async fn list_objects(
-        &self,
-        schema: &str,
-        kind: ObjectKind,
-    ) -> Result<Vec<DbObjectInfo>> {
+    pub async fn list_objects(&self, schema: &str, kind: ObjectKind) -> Result<Vec<DbObjectInfo>> {
         if kind == ObjectKind::Function {
             let rows = self
                 .client()
@@ -411,12 +407,7 @@ impl PgConnection {
 
     /// Generate / fetch the PostgreSQL DDL for a table, view, materialized view, function,
     /// index, or trigger using `pg_catalog` helper functions.
-    pub async fn get_object_ddl(
-        &self,
-        kind: &str,
-        schema: &str,
-        name: &str,
-    ) -> Result<String> {
+    pub async fn get_object_ddl(&self, kind: &str, schema: &str, name: &str) -> Result<String> {
         let q_schema = format!("\"{}\"", schema.replace('"', "\"\""));
         let q_name = format!("\"{}\"", name.replace('"', "\"\""));
         let qualified = format!("{q_schema}.{q_name}");
@@ -573,11 +564,7 @@ impl PgConnection {
         }
     }
 
-    pub async fn list_constraints(
-        &self,
-        schema: &str,
-        table: &str,
-    ) -> Result<Vec<ConstraintMeta>> {
+    pub async fn list_constraints(&self, schema: &str, table: &str) -> Result<Vec<ConstraintMeta>> {
         let rows = self
             .client()
             .query(SQL_LIST_CONSTRAINTS, &[&schema, &table])

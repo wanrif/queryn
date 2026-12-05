@@ -135,7 +135,10 @@ mod tests {
 
     #[test]
     fn bytea_formats_as_postgres_hex() {
-        assert_eq!(CellValue::Bytes(vec![0xde, 0xad, 0xbe, 0xef]).display_text(), "\\xdeadbeef");
+        assert_eq!(
+            CellValue::Bytes(vec![0xde, 0xad, 0xbe, 0xef]).display_text(),
+            "\\xdeadbeef"
+        );
     }
 
     #[test]

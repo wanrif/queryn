@@ -93,21 +93,10 @@ impl CreateTableFormState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let table_name_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("e.g. users, orders, audit_logs")
-        });
+        let table_name_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("e.g. users, orders, audit_logs"));
 
-        let id_col = Self::make_column(
-            1,
-            "id",
-            "BIGSERIAL",
-            "",
-            true,
-            true,
-            false,
-            window,
-            cx,
-        );
+        let id_col = Self::make_column(1, "id", "BIGSERIAL", "", true, true, false, window, cx);
         let created_at_col = Self::make_column(
             2,
             "created_at",
@@ -124,9 +113,8 @@ impl CreateTableFormState {
             InputState::new(window, cx)
                 .placeholder("Optional FK: col REFERENCES other_table(id) ON DELETE CASCADE")
         });
-        let check_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Optional CHECK: amount >= 0")
-        });
+        let check_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Optional CHECK: amount >= 0"));
 
         Self {
             connection,
@@ -334,8 +322,16 @@ impl CreateTableFormState {
                         .map(|v| v.to_string())
                         .unwrap_or_else(|| "TEXT".into());
                     let default_expr = col.default_input.read(cx).value().trim().to_string();
-                    let n = if name.is_empty() { "column" } else { name.as_str() };
-                    let t = if dtype.is_empty() { "TEXT" } else { dtype.as_str() };
+                    let n = if name.is_empty() {
+                        "column"
+                    } else {
+                        name.as_str()
+                    };
+                    let t = if dtype.is_empty() {
+                        "TEXT"
+                    } else {
+                        dtype.as_str()
+                    };
                     let q_col = quote_ident(n);
                     let mut def = format!("    {q_col} {t}");
                     if col.not_null || col.is_pk {
@@ -809,9 +805,6 @@ pub fn open_create_table_dialog(
     });
 
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog
-            .title(title.clone())
-            .w(px(720.))
-            .child(form.clone())
+        dialog.title(title.clone()).w(px(720.)).child(form.clone())
     });
 }

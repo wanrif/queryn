@@ -92,7 +92,8 @@ mod tests {
 
     #[test]
     fn linux_secret_service_error_includes_actionable_hint() {
-        let msg = format_keychain_error_str("store password", "D-Bus secret service unavailable", true);
+        let msg =
+            format_keychain_error_str("store password", "D-Bus secret service unavailable", true);
         assert!(msg.contains("Secret Service daemon"));
         assert!(msg.contains("GNOME Keyring"));
 

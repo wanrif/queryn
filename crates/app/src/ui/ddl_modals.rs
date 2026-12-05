@@ -59,7 +59,8 @@ impl CreateDatabaseForm {
                     .placeholder("UTF8")
                     .default_value("UTF8")
             }),
-            template_input: cx.new(|cx| InputState::new(window, cx).placeholder("Optional (e.g. template0)")),
+            template_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Optional (e.g. template0)")),
             running: false,
             error: None,
             on_success,
@@ -89,7 +90,11 @@ impl CreateDatabaseForm {
         let sql = if opts.is_empty() {
             format!("CREATE DATABASE {};", quote_ident(&name))
         } else {
-            format!("CREATE DATABASE {} WITH {};", quote_ident(&name), opts.join(" "))
+            format!(
+                "CREATE DATABASE {} WITH {};",
+                quote_ident(&name),
+                opts.join(" ")
+            )
         };
         Ok(sql)
     }
@@ -118,7 +123,8 @@ impl CreateDatabaseForm {
 
         cx.spawn(async move |this, cx| {
             let stmts = vec![sql];
-            let res = runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
+            let res =
+                runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
             match res {
                 Ok(()) => {
                     let _ = wh.update(cx, |_, window, cx| {
@@ -154,10 +160,22 @@ impl Render for CreateDatabaseForm {
                     div()
                         .h_flex()
                         .gap_2()
-                        .child(div().flex_1().child(labeled_input("Owner (optional)", &self.owner_input, cx)))
-                        .child(div().w(px(130.)).child(labeled_input("Encoding", &self.encoding_input, cx))),
+                        .child(div().flex_1().child(labeled_input(
+                            "Owner (optional)",
+                            &self.owner_input,
+                            cx,
+                        )))
+                        .child(div().w(px(130.)).child(labeled_input(
+                            "Encoding",
+                            &self.encoding_input,
+                            cx,
+                        ))),
                 )
-                .child(labeled_input("Template (optional)", &self.template_input, cx)),
+                .child(labeled_input(
+                    "Template (optional)",
+                    &self.template_input,
+                    cx,
+                )),
             preview,
             self.error.clone(),
             self.running,
@@ -178,7 +196,10 @@ pub fn open_create_database_dialog(
 ) {
     let form = cx.new(|cx| CreateDatabaseForm::new(conn, on_success, on_error, window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title("Create Database").w(px(540.)).child(form.clone())
+        dialog
+            .title("Create Database")
+            .w(px(540.))
+            .child(form.clone())
     });
 }
 
@@ -207,7 +228,8 @@ impl CreateSchemaForm {
         Self {
             conn,
             name_input: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. analytics")),
-            owner_input: cx.new(|cx| InputState::new(window, cx).placeholder("Optional owner role")),
+            owner_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Optional owner role")),
             running: false,
             error: None,
             on_success,
@@ -256,7 +278,8 @@ impl CreateSchemaForm {
 
         cx.spawn(async move |this, cx| {
             let stmts = vec![sql];
-            let res = runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
+            let res =
+                runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
             match res {
                 Ok(()) => {
                     let _ = wh.update(cx, |_, window, cx| {
@@ -288,7 +311,11 @@ impl Render for CreateSchemaForm {
                 .v_flex()
                 .gap_2p5()
                 .child(labeled_input("Schema Name", &self.name_input, cx))
-                .child(labeled_input("Authorization / Owner (optional)", &self.owner_input, cx)),
+                .child(labeled_input(
+                    "Authorization / Owner (optional)",
+                    &self.owner_input,
+                    cx,
+                )),
             preview,
             self.error.clone(),
             self.running,
@@ -400,7 +427,8 @@ impl RenameTableForm {
 
         cx.spawn(async move |this, cx| {
             let stmts = vec![sql];
-            let res = runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
+            let res =
+                runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
             match res {
                 Ok(()) => {
                     let _ = wh.update(cx, |_, window, cx| {
@@ -454,7 +482,8 @@ pub fn open_rename_table_dialog(
     cx: &mut App,
 ) {
     let title = format!("Rename Table — {schema}.{table}");
-    let form = cx.new(|cx| RenameTableForm::new(conn, schema, table, on_success, on_error, window, cx));
+    let form =
+        cx.new(|cx| RenameTableForm::new(conn, schema, table, on_success, on_error, window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(title.clone()).w(px(500.)).child(form.clone())
     });
@@ -545,10 +574,14 @@ impl DuplicateTableForm {
         let on_error = self.on_error.clone();
         let wh = window.window_handle();
         let dst = self.new_name_input.read(cx).value().trim().to_string();
-        let msg = format!("Duplicated {}.{} → {}.{}", self.schema, self.source_table, self.schema, dst);
+        let msg = format!(
+            "Duplicated {}.{} → {}.{}",
+            self.schema, self.source_table, self.schema, dst
+        );
 
         cx.spawn(async move |this, cx| {
-            let res = runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
+            let res =
+                runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
             match res {
                 Ok(()) => {
                     let _ = wh.update(cx, |_, window, cx| {
@@ -594,7 +627,10 @@ impl Render for DuplicateTableForm {
                                     cx.notify();
                                 })),
                         )
-                        .child(Label::new("Copy all existing rows (wrapped in a transaction)").text_xs()),
+                        .child(
+                            Label::new("Copy all existing rows (wrapped in a transaction)")
+                                .text_xs(),
+                        ),
                 ),
             preview,
             self.error.clone(),
@@ -617,7 +653,8 @@ pub fn open_duplicate_table_dialog(
     cx: &mut App,
 ) {
     let title = format!("Duplicate Table — {schema}.{table}");
-    let form = cx.new(|cx| DuplicateTableForm::new(conn, schema, table, on_success, on_error, window, cx));
+    let form =
+        cx.new(|cx| DuplicateTableForm::new(conn, schema, table, on_success, on_error, window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(title.clone()).w(px(560.)).child(form.clone())
     });
@@ -674,7 +711,8 @@ impl AlterTableForm {
                     .placeholder("TEXT")
                     .default_value("TEXT")
             }),
-            default_input: cx.new(|cx| InputState::new(window, cx).placeholder("Optional default (e.g. now())")),
+            default_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Optional default (e.g. now())")),
             not_null: false,
             cascade: false,
             running: false,
@@ -756,7 +794,8 @@ impl AlterTableForm {
 
         cx.spawn(async move |this, cx| {
             let stmts = vec![sql];
-            let res = runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
+            let res =
+                runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
             match res {
                 Ok(()) => {
                     let _ = wh.update(cx, |_, window, cx| {
@@ -830,22 +869,28 @@ impl Render for AlterTableForm {
                     div()
                         .h_flex()
                         .gap_2()
-                        .child(div().w(px(180.)).child(labeled_input("Data Type", &self.col_type_input, cx)))
-                        .child(div().flex_1().child(labeled_input("Default (optional)", &self.default_input, cx))),
+                        .child(div().w(px(180.)).child(labeled_input(
+                            "Data Type",
+                            &self.col_type_input,
+                            cx,
+                        )))
+                        .child(div().flex_1().child(labeled_input(
+                            "Default (optional)",
+                            &self.default_input,
+                            cx,
+                        ))),
                 )
                 .child(
                     div()
                         .h_flex()
                         .gap_2()
                         .items_center()
-                        .child(
-                            Switch::new("alt-add-nn")
-                                .checked(self.not_null)
-                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.not_null = *checked;
-                                    cx.notify();
-                                })),
-                        )
+                        .child(Switch::new("alt-add-nn").checked(self.not_null).on_click(
+                            cx.listener(|this, checked: &bool, _, cx| {
+                                this.not_null = *checked;
+                                cx.notify();
+                            }),
+                        ))
                         .child(Label::new("NOT NULL").text_xs()),
                 )
             })
@@ -893,7 +938,8 @@ pub fn open_alter_table_dialog(
     cx: &mut App,
 ) {
     let title = format!("Alter Table — {schema}.{table}");
-    let form = cx.new(|cx| AlterTableForm::new(conn, schema, table, on_success, on_error, window, cx));
+    let form =
+        cx.new(|cx| AlterTableForm::new(conn, schema, table, on_success, on_error, window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(title.clone()).w(px(580.)).child(form.clone())
     });
@@ -941,8 +987,12 @@ impl CreateIndexForm {
                     .placeholder("idx_table_column")
                     .default_value(default_name)
             }),
-            columns_input: cx.new(|cx| InputState::new(window, cx).placeholder("e.g. email or created_at DESC")),
-            where_input: cx.new(|cx| InputState::new(window, cx).placeholder("Optional partial predicate (e.g. deleted_at IS NULL)")),
+            columns_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("e.g. email or created_at DESC")),
+            where_input: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Optional partial predicate (e.g. deleted_at IS NULL)")
+            }),
             method: "btree",
             unique: false,
             concurrently: false,
@@ -966,7 +1016,11 @@ impl CreateIndexForm {
         validate_default_expression(&where_clause)?;
 
         let uq = if self.unique { "UNIQUE " } else { "" };
-        let conc = if self.concurrently { "CONCURRENTLY " } else { "" };
+        let conc = if self.concurrently {
+            "CONCURRENTLY "
+        } else {
+            ""
+        };
         let mut sql = format!(
             "CREATE {uq}INDEX {conc}{} ON {}.{} USING {} ({cols})",
             quote_ident(&idx_name),
@@ -1005,7 +1059,8 @@ impl CreateIndexForm {
 
         cx.spawn(async move |this, cx| {
             let stmts = vec![sql];
-            let res = runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
+            let res =
+                runtime::run_on_tokio(async move { conn.execute_ddl_script(&stmts).await }).await;
             match res {
                 Ok(()) => {
                     let _ = wh.update(cx, |_, window, cx| {
@@ -1037,7 +1092,11 @@ impl Render for CreateIndexForm {
             .v_flex()
             .gap_2p5()
             .child(labeled_input("Index Name", &self.name_input, cx))
-            .child(labeled_input("Columns / Expressions", &self.columns_input, cx))
+            .child(labeled_input(
+                "Columns / Expressions",
+                &self.columns_input,
+                cx,
+            ))
             .child(
                 div()
                     .v_flex()
@@ -1048,18 +1107,23 @@ impl Render for CreateIndexForm {
                             .font_medium()
                             .text_color(cx.theme().muted_foreground),
                     )
-                    .child(div().h_flex().gap_1p5().children(INDEX_METHODS.into_iter().map(|m| {
-                        let active = self.method == m;
-                        Button::new(format!("idx-m-{m}"))
-                            .xsmall()
-                            .when(active, |b| b.primary())
-                            .when(!active, |b| b.secondary())
-                            .label(m)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.method = m;
-                                cx.notify();
-                            }))
-                    }))),
+                    .child(
+                        div()
+                            .h_flex()
+                            .gap_1p5()
+                            .children(INDEX_METHODS.into_iter().map(|m| {
+                                let active = self.method == m;
+                                Button::new(format!("idx-m-{m}"))
+                                    .xsmall()
+                                    .when(active, |b| b.primary())
+                                    .when(!active, |b| b.secondary())
+                                    .label(m)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.method = m;
+                                        cx.notify();
+                                    }))
+                            })),
+                    ),
             )
             .child(
                 div()
@@ -1071,14 +1135,12 @@ impl Render for CreateIndexForm {
                             .h_flex()
                             .gap_2()
                             .items_center()
-                            .child(
-                                Switch::new("idx-unique")
-                                    .checked(self.unique)
-                                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.unique = *checked;
-                                        cx.notify();
-                                    })),
-                            )
+                            .child(Switch::new("idx-unique").checked(self.unique).on_click(
+                                cx.listener(|this, checked: &bool, _, cx| {
+                                    this.unique = *checked;
+                                    cx.notify();
+                                }),
+                            ))
                             .child(Label::new("UNIQUE").text_xs()),
                     )
                     .child(
@@ -1097,7 +1159,11 @@ impl Render for CreateIndexForm {
                             .child(Label::new("CONCURRENTLY (runs outside transaction)").text_xs()),
                     ),
             )
-            .child(labeled_input("Partial Index WHERE (optional)", &self.where_input, cx))
+            .child(labeled_input(
+                "Partial Index WHERE (optional)",
+                &self.where_input,
+                cx,
+            ))
             .when(standalone_note, |el| {
                 el.child(
                     Label::new("Note: CREATE INDEX CONCURRENTLY runs outside a transaction block.")
@@ -1129,7 +1195,8 @@ pub fn open_create_index_dialog(
     cx: &mut App,
 ) {
     let title = format!("Create Index — {schema}.{table}");
-    let form = cx.new(|cx| CreateIndexForm::new(conn, schema, table, on_success, on_error, window, cx));
+    let form =
+        cx.new(|cx| CreateIndexForm::new(conn, schema, table, on_success, on_error, window, cx));
     window.open_dialog(cx, move |dialog, _, _| {
         dialog.title(title.clone()).w(px(580.)).child(form.clone())
     });
@@ -1242,7 +1309,11 @@ fn render_ddl_modal_shell(
                         .small()
                         .disabled(running)
                         .icon(IconName::Check)
-                        .label(if running { "Executing…" } else { submit_label })
+                        .label(if running {
+                            "Executing…"
+                        } else {
+                            submit_label
+                        })
                         .on_click(on_submit),
                 ),
         )

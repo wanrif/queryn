@@ -23,7 +23,6 @@ pub use connection::{
     ConnectionConfig, ConnectionEnvironment, SecretPassword, SshTunnelConfig, SslMode,
     parse_connection_string, parse_mysql_connection_string,
 };
-pub use ssh::SshTunnelGuard;
 pub use dialect::{DriverDialect, SqlDialectKind, validate_default_expression};
 pub use driver::{
     CancelHandle, Capabilities, DbConnection, DependentObject, Driver, DriverKind, ExplainFormat,
@@ -43,6 +42,7 @@ pub use sql::{
     SqlStatement, extract_executable_sql, find_unsafe_mutation_without_where, format_sql,
     is_read_only_sql, split_statements,
 };
+pub use ssh::SshTunnelGuard;
 use thiserror::Error;
 
 /// Core error type for Queryn domain and driver operations.

@@ -7,6 +7,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Editor, EditorState, Input, InputState, Textarea, TextareaState};
 use gpui_kit::component::label::Label;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::resizable::{resizable_panel, v_resizable};
 use gpui_kit::component::table::{DataTable, TableState};
 use gpui_kit::component::theme::ActiveTheme as _;
@@ -22,9 +23,12 @@ use queryn_core::{
 use uuid::Uuid;
 
 use crate::runtime;
-use crate::ui::result_grid::{GridAction, ResultTableDelegate};
+use crate::ui::result_grid::{
+    GridAction, InlineCellEditor, ResultTableDelegate, parse_clipboard_grid,
+};
 use crate::ui::schema_browser::SchemaBrowserView;
 use crate::ui::sql_completion::SqlCompletionProvider;
+use crate::ui::sql_gutter::SqlRunGutter;
 use crate::ui::sql_hover::{HoverZones, SqlHoverProvider, TableHoverInfo, TableHoverOverlay};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +96,14 @@ pub enum ExportFormat {
     Json,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CopyResultsFormat {
+    Csv,
+    Json,
+    Tsv,
+    SqlInsert,
+}
+
 impl EventEmitter<QueryTabEvent> for QueryTab {}
 
 /// Optional server-side table viewer state (filter, sort, pagination, and PK-based editing).
@@ -132,16 +144,12 @@ impl StagedEdits {
     }
 
     fn pending_count(&self) -> usize {
-        let mut dirty_existing_rows: HashSet<usize> = self
-            .edited_cells
+        self.edited_cells
             .keys()
-            .map(|(r, _)| *r)
-            .filter(|r| !self.deleted_rows.contains(r))
-            .collect();
-        // Count each distinct modified existing row + each staged insert + each staged delete.
-        let edited_rows = dirty_existing_rows.len();
-        dirty_existing_rows.clear();
-        edited_rows + self.inserted_rows.len() + self.deleted_rows.len()
+            .filter(|(r, _)| !self.deleted_rows.contains(r))
+            .count()
+            + self.inserted_rows.len()
+            + self.deleted_rows.len()
     }
 }
 
@@ -160,6 +168,7 @@ pub struct QueryTab {
     pub connection: Option<Arc<dyn DbConnection>>,
     pub editor_state: Entity<EditorState>,
     pub table_state: Entity<TableState<ResultTableDelegate>>,
+    grid_focus_handle: FocusHandle,
     pub table_viewer: Option<TableViewerState>,
     staged_edits: StagedEdits,
     pub is_running: bool,
@@ -197,14 +206,12 @@ impl QueryTab {
         cx: &mut Context<Self>,
     ) -> Self {
         let initial_sql = initial_sql.into();
-        let initial_target = binding
-            .id
-            .zip(binding.database.clone().or_else(|| {
-                binding
-                    .connection
-                    .as_ref()
-                    .map(|c| c.database_name().to_string())
-            }));
+        let initial_target = binding.id.zip(binding.database.clone().or_else(|| {
+            binding
+                .connection
+                .as_ref()
+                .map(|c| c.database_name().to_string())
+        }));
         let shared_completion_target = Arc::new(RwLock::new(initial_target));
         let provider = Rc::new(SqlCompletionProvider::new(
             schema_browser.clone(),
@@ -235,19 +242,18 @@ impl QueryTab {
             state
         });
 
-        let delegate = ResultTableDelegate::new().with_action_handler(Rc::new(
-            move |action, window, cx| {
+        let delegate =
+            ResultTableDelegate::new().with_action_handler(Rc::new(move |action, window, cx| {
                 if let Some(tab) = tab_weak.upgrade() {
                     tab.update(cx, |this, cx| this.handle_grid_action(action, window, cx));
                 }
-            },
-        ));
+            }));
 
         let table_state = cx.new(|cx| {
             TableState::new(delegate, window, cx)
                 .col_resizable(true)
                 .sortable(true)
-                .cell_selectable(true)
+                .cell_selectable(false)
         });
 
         let database_name = binding.database.or_else(|| {
@@ -271,6 +277,7 @@ impl QueryTab {
             connection: binding.connection,
             editor_state,
             table_state,
+            grid_focus_handle: cx.focus_handle(),
             table_viewer: None,
             staged_edits: StagedEdits::default(),
             is_running: false,
@@ -452,8 +459,10 @@ impl QueryTab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let where_input = cx.new(|cx| InputState::new(window, cx).placeholder("WHERE clause (e.g. id > 10)"));
-        let order_input = cx.new(|cx| InputState::new(window, cx).placeholder("ORDER BY (e.g. id DESC)"));
+        let where_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("WHERE clause (e.g. id > 10)"));
+        let order_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("ORDER BY (e.g. id DESC)"));
         self.table_state.update(cx, |tbl, _| {
             tbl.delegate_mut()
                 .set_target_table(Some((schema.clone(), table.clone())));
@@ -471,10 +480,9 @@ impl QueryTab {
         // Fetch primary key columns in the background for safe UPDATE / DELETE commits.
         if let Some(pg) = self.connection.clone() {
             cx.spawn(async move |this, cx| {
-                let res = runtime::run_on_tokio(async move {
-                    pg.list_columns(&schema, &table).await
-                })
-                .await;
+                let res =
+                    runtime::run_on_tokio(async move { pg.list_columns(&schema, &table).await })
+                        .await;
                 if let Ok(cols) = res {
                     let pks: Vec<String> = cols
                         .into_iter()
@@ -501,8 +509,26 @@ impl QueryTab {
         cx: &mut Context<Self>,
     ) {
         match action {
-            GridAction::EditCell { actual_row, col_ix } => {
+            GridAction::StartInlineEdit {
+                vis_row,
+                vis_col,
+                actual_row,
+                col_ix,
+            } => {
+                self.start_inline_cell_edit(vis_row, vis_col, actual_row, col_ix, window, cx);
+            }
+            GridAction::CommitInlineEdit { advance, open_next } => {
+                self.commit_inline_cell_edit(advance, open_next, window, cx);
+            }
+            GridAction::CancelInlineEdit => {
+                self.cancel_inline_cell_edit(window, cx);
+            }
+            GridAction::EditCellModal { actual_row, col_ix } => {
+                self.commit_inline_cell_edit(None, false, window, cx);
                 self.open_edit_cell_modal(actual_row, col_ix, window, cx);
+            }
+            GridAction::RevertCell { actual_row, col_ix } => {
+                self.revert_single_cell(actual_row, col_ix, cx);
             }
             GridAction::ViewJson { col_name, content } => {
                 let editor = cx.new(|cx| {
@@ -685,7 +711,7 @@ impl QueryTab {
                                                 .primary()
                                                 .small()
                                                 .label(if is_editable_table {
-                                                    "Save to DB"
+                                                    "Stage Edit"
                                                 } else {
                                                     "Apply"
                                                 })
@@ -966,10 +992,9 @@ impl QueryTab {
 
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let res = runtime::run_on_tokio(async move {
-                pg.commit_staged_mutations(&mutations).await
-            })
-            .await;
+            let res =
+                runtime::run_on_tokio(async move { pg.commit_staged_mutations(&mutations).await })
+                    .await;
 
             let _ = window_handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |tab, cx| {
@@ -1005,7 +1030,155 @@ impl QueryTab {
         .detach();
     }
 
-    fn discard_staged_changes(&mut self, cx: &mut Context<Self>) {
+    fn start_inline_cell_edit(
+        &mut self,
+        vis_row: usize,
+        vis_col: usize,
+        actual_row: usize,
+        col_ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.config().read_only)
+        {
+            cx.emit(QueryTabEvent::Notify {
+                kind: ToastKind::Error,
+                title: "Read-Only Connection".into(),
+                message: "Inline cell edits are blocked on read-only connections.".into(),
+            });
+            return;
+        }
+        // Stage any currently open inline editor before switching to another cell.
+        self.commit_inline_cell_edit(None, false, window, cx);
+
+        let initial_text = {
+            let tbl = self.table_state.read(cx);
+            tbl.delegate()
+                .get_row(actual_row)
+                .and_then(|r| r.get(col_ix))
+                .map(|c| {
+                    if c.is_null() {
+                        String::new()
+                    } else {
+                        c.display_text()
+                    }
+                })
+                .unwrap_or_default()
+        };
+
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(initial_text));
+        input.update(cx, |s, cx| {
+            s.focus(window, cx);
+        });
+
+        self.table_state.update(cx, |table, cx| {
+            let del = table.delegate_mut();
+            del.set_selection_rect((vis_row, vis_col), (vis_row, vis_col));
+            del.set_inline_editor(Some(InlineCellEditor {
+                actual_row,
+                actual_col: col_ix,
+                vis_row,
+                vis_col,
+                input,
+            }));
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    fn commit_inline_cell_edit(
+        &mut self,
+        advance: Option<(isize, isize)>,
+        open_next: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let active = self.table_state.update(cx, |table, cx| {
+            let ed = table.delegate().inline_editor().cloned();
+            if ed.is_some() {
+                table.delegate_mut().set_inline_editor(None);
+                cx.notify();
+            }
+            ed
+        });
+        let Some(ed) = active else {
+            return;
+        };
+
+        let raw_text = ed.input.read(cx).value().to_string();
+        let current_val = self
+            .table_state
+            .read(cx)
+            .delegate()
+            .get_row(ed.actual_row)
+            .and_then(|r| r.get(ed.actual_col))
+            .cloned()
+            .unwrap_or(CellValue::Null);
+        let original_text = if current_val.is_null() {
+            String::new()
+        } else {
+            current_val.display_text()
+        };
+        if raw_text != original_text {
+            let parsed = self.parse_cell_input(ed.actual_col, &raw_text, cx);
+            if parsed != current_val {
+                self.commit_cell_update(ed.actual_row, ed.actual_col, parsed, cx);
+            }
+        }
+
+        if let Some((dr, dc)) = advance {
+            let next_target = self.table_state.update(cx, |table, cx| {
+                let del = table.delegate_mut();
+                del.set_selection_rect((ed.vis_row, ed.vis_col), (ed.vis_row, ed.vis_col));
+                del.move_selection(dr, dc, false);
+                let next = del.selection_bounds().and_then(|((r, c), _)| {
+                    del.resolve_visible_cell(r, c)
+                        .map(|(ar, ac)| (r, c, ar, ac))
+                });
+                cx.notify();
+                next
+            });
+            if open_next && let Some((vr, vc, ar, ac)) = next_target {
+                self.start_inline_cell_edit(vr, vc, ar, ac, window, cx);
+                return;
+            }
+        }
+        window.focus(&self.grid_focus_handle, cx);
+        cx.notify();
+    }
+
+    fn cancel_inline_cell_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.table_state.update(cx, |table, cx| {
+            table.delegate_mut().set_inline_editor(None);
+            cx.notify();
+        });
+        window.focus(&self.grid_focus_handle, cx);
+        cx.notify();
+    }
+
+    fn revert_single_cell(&mut self, actual_row: usize, col_ix: usize, cx: &mut Context<Self>) {
+        let Some(orig_val) = self
+            .staged_edits
+            .original_cells
+            .remove(&(actual_row, col_ix))
+        else {
+            return;
+        };
+        self.staged_edits.edited_cells.remove(&(actual_row, col_ix));
+        self.table_state.update(cx, |table, cx| {
+            let del = table.delegate_mut();
+            del.set_cell(actual_row, col_ix, orig_val);
+            del.unmark_cell_dirty(actual_row, col_ix);
+            table.refresh(cx);
+        });
+        cx.notify();
+    }
+
+    fn discard_staged_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_inline_cell_edit(window, cx);
         let base_count = self.staged_edits.base_row_count;
         let originals: Vec<((usize, usize), CellValue)> =
             self.staged_edits.original_cells.drain().collect();
@@ -1025,7 +1198,7 @@ impl QueryTab {
         });
         cx.emit(QueryTabEvent::Notify {
             kind: ToastKind::Info,
-            title: "Changes Discarded".into(),
+            title: "Changes Reverted".into(),
             message: "Reverted all uncommitted grid edits.".into(),
         });
         cx.notify();
@@ -1038,16 +1211,21 @@ impl QueryTab {
         new_value: CellValue,
         cx: &mut Context<Self>,
     ) {
-        // If not a Table Viewer tab, update locally in the grid.
+        // If not a Table Viewer tab, update locally in the grid (skipping no-ops).
         if self.table_viewer.is_none() {
+            let unchanged = self
+                .table_state
+                .read(cx)
+                .delegate()
+                .get_row(actual_row)
+                .and_then(|r| r.get(col_ix))
+                .is_some_and(|v| *v == new_value);
+            if unchanged {
+                return;
+            }
             self.table_state.update(cx, |table, cx| {
                 table.delegate_mut().set_cell(actual_row, col_ix, new_value);
                 table.refresh(cx);
-            });
-            cx.emit(QueryTabEvent::Notify {
-                kind: ToastKind::Info,
-                title: "Cell Updated (Local)".into(),
-                message: "Updated in grid preview. Open a table from Schema Browser to save to the database.".into(),
             });
             cx.notify();
             return;
@@ -1065,8 +1243,9 @@ impl QueryTab {
         }
 
         let is_staged_insert = self.staged_edits.inserted_rows.contains(&actual_row);
+        let mut is_dirty_now = true;
         if !is_staged_insert {
-            let current_orig = self
+            let current_val = self
                 .table_state
                 .read(cx)
                 .delegate()
@@ -1074,19 +1253,32 @@ impl QueryTab {
                 .and_then(|r| r.get(col_ix))
                 .cloned()
                 .unwrap_or(CellValue::Null);
-            self.staged_edits
+            let orig = self
+                .staged_edits
                 .original_cells
                 .entry((actual_row, col_ix))
-                .or_insert(current_orig);
-            self.staged_edits
-                .edited_cells
-                .insert((actual_row, col_ix), new_value.clone());
+                .or_insert(current_val);
+            if *orig == new_value {
+                self.staged_edits
+                    .original_cells
+                    .remove(&(actual_row, col_ix));
+                self.staged_edits.edited_cells.remove(&(actual_row, col_ix));
+                is_dirty_now = false;
+            } else {
+                self.staged_edits
+                    .edited_cells
+                    .insert((actual_row, col_ix), new_value.clone());
+            }
         }
 
         self.table_state.update(cx, |table, cx| {
             let del = table.delegate_mut();
             del.set_cell(actual_row, col_ix, new_value);
-            del.mark_cell_dirty(actual_row, col_ix);
+            if is_dirty_now {
+                del.mark_cell_dirty(actual_row, col_ix);
+            } else {
+                del.unmark_cell_dirty(actual_row, col_ix);
+            }
             table.refresh(cx);
         });
         cx.notify();
@@ -1219,7 +1411,9 @@ impl QueryTab {
             true
         };
         self.table_state.update(cx, |table, cx| {
-            table.delegate_mut().set_row_deleted(actual_row, now_deleted);
+            table
+                .delegate_mut()
+                .set_row_deleted(actual_row, now_deleted);
             table.refresh(cx);
         });
         cx.notify();
@@ -1372,8 +1566,8 @@ impl QueryTab {
         cx.notify();
 
         let task = cx.spawn(async move |this, cx| {
-            let res = runtime::run_on_tokio(async move { pg.explain_query(&sql, analyze).await })
-                .await;
+            let res =
+                runtime::run_on_tokio(async move { pg.explain_query(&sql, analyze).await }).await;
 
             let _ = this.update(cx, |tab, cx| {
                 tab.is_running = false;
@@ -1661,7 +1855,9 @@ impl QueryTab {
             cx.emit(QueryTabEvent::Notify {
                 kind: ToastKind::Error,
                 title: "Read-Only Connection".into(),
-                message: "Only read-only queries (SELECT, EXPLAIN, SHOW) are allowed on this connection.".into(),
+                message:
+                    "Only read-only queries (SELECT, EXPLAIN, SHOW) are allowed on this connection."
+                        .into(),
             });
             return;
         }
@@ -1737,10 +1933,11 @@ impl QueryTab {
                 }
             }
 
-            let Ok(mut rx) = runtime::try_run_on_tokio(async move {
-                pg.execute_streaming(sql_for_exec, row_limit)
-            })
-            .await
+            let Ok(mut rx) =
+                runtime::try_run_on_tokio(
+                    async move { pg.execute_streaming(sql_for_exec, row_limit) },
+                )
+                .await
             else {
                 let _ = this.update(cx, |tab, cx| {
                     tab.is_running = false;
@@ -1904,7 +2101,11 @@ impl QueryTab {
                             .xsmall()
                             .disabled(self.is_running || !has_conn)
                             .icon(IconName::Play)
-                            .label(if self.is_running { "Running…" } else { "Run (Ctrl+Enter)" })
+                            .label(if self.is_running {
+                                "Running…"
+                            } else {
+                                "Run (Ctrl+Enter)"
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.run_smart(cx);
                             })),
@@ -2100,15 +2301,13 @@ impl QueryTab {
                             .h_flex()
                             .gap_1p5()
                             .items_center()
-                            .child(
-                                Icon::new(IconName::Database)
-                                    .size_3p5()
-                                    .text_color(if has_conn {
-                                        theme.success
-                                    } else {
-                                        theme.muted_foreground
-                                    }),
-                            )
+                            .child(Icon::new(IconName::Database).size_3p5().text_color(
+                                if has_conn {
+                                    theme.success
+                                } else {
+                                    theme.muted_foreground
+                                },
+                            ))
                             .child(
                                 Label::new(match (&self.connection_name, &self.database_name) {
                                     (Some(srv), Some(db)) => format!("{srv} / {db}"),
@@ -2126,11 +2325,268 @@ impl QueryTab {
             )
     }
 
+    fn fit_all_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.table_state.update(cx, |table, cx| {
+            let count = table.delegate().visible_column_count();
+            for vis_ix in 0..count {
+                table.fit_col(vis_ix, window, cx);
+            }
+        });
+    }
+
+    fn copy_selected_cells(&mut self, cx: &mut Context<Self>) {
+        let copied = self.table_state.read(cx).delegate().selected_range_as_tsv();
+        let Some((text, rows, cols)) = copied else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        let msg = if rows == 1 && cols == 1 {
+            "Copied 1 cell to clipboard.".to_string()
+        } else {
+            format!("Copied {rows}×{cols} cells (TSV) to clipboard.")
+        };
+        cx.emit(QueryTabEvent::Notify {
+            kind: ToastKind::Success,
+            title: "Copied".into(),
+            message: msg,
+        });
+    }
+
+    fn paste_clipboard_into_selection(&mut self, cx: &mut Context<Self>) {
+        if self
+            .connection
+            .as_ref()
+            .is_some_and(|c| c.config().read_only)
+        {
+            cx.emit(QueryTabEvent::Notify {
+                kind: ToastKind::Error,
+                title: "Read-Only Connection".into(),
+                message: "Pasting edits is blocked on read-only connections.".into(),
+            });
+            return;
+        }
+        let Some(raw_clip) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return;
+        };
+        if raw_clip.is_empty() {
+            return;
+        }
+        let grid = parse_clipboard_grid(&raw_clip);
+        if grid.is_empty() {
+            return;
+        }
+
+        let Some(((r0, c0), (r1, c1))) = self.table_state.read(cx).delegate().selection_bounds()
+        else {
+            return;
+        };
+
+        let is_single_val = grid.len() == 1 && grid[0].len() == 1;
+        let mut updates: Vec<(usize, usize, String)> = Vec::new();
+        let mut max_pasted_r = r0;
+        let mut max_pasted_c = c0;
+
+        {
+            let tbl = self.table_state.read(cx);
+            let del = tbl.delegate();
+            if is_single_val {
+                let val = &grid[0][0];
+                for vr in r0..=r1 {
+                    for vc in c0..=c1 {
+                        if let Some((ar, ac)) = del.resolve_visible_cell(vr, vc) {
+                            updates.push((ar, ac, val.clone()));
+                            max_pasted_r = max_pasted_r.max(vr);
+                            max_pasted_c = max_pasted_c.max(vc);
+                        }
+                    }
+                }
+            } else {
+                for (dr, row_vals) in grid.iter().enumerate() {
+                    for (dc, val) in row_vals.iter().enumerate() {
+                        let vr = r0 + dr;
+                        let vc = c0 + dc;
+                        if let Some((ar, ac)) = del.resolve_visible_cell(vr, vc) {
+                            updates.push((ar, ac, val.clone()));
+                            max_pasted_r = max_pasted_r.max(vr);
+                            max_pasted_c = max_pasted_c.max(vc);
+                        }
+                    }
+                }
+            }
+        }
+
+        if updates.is_empty() {
+            return;
+        }
+        let pasted_count = updates.len();
+        for (actual_row, actual_col, raw_val) in updates {
+            let parsed = self.parse_cell_input(actual_col, &raw_val, cx);
+            self.commit_cell_update(actual_row, actual_col, parsed, cx);
+        }
+        self.table_state.update(cx, |table, cx| {
+            table
+                .delegate_mut()
+                .set_selection_rect((r0, c0), (max_pasted_r, max_pasted_c));
+            cx.notify();
+        });
+        cx.emit(QueryTabEvent::Notify {
+            kind: ToastKind::Success,
+            title: "Pasted".into(),
+            message: format!("Pasted {pasted_count} cell(s)."),
+        });
+    }
+
+    fn handle_grid_key_down(
+        &mut self,
+        ev: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .table_state
+            .read(cx)
+            .delegate()
+            .inline_editor()
+            .is_some()
+        {
+            return;
+        }
+        let key = ev.keystroke.key.as_str();
+        let primary_mod = ev.keystroke.modifiers.control || ev.keystroke.modifiers.platform;
+        let shift = ev.keystroke.modifiers.shift;
+
+        if primary_mod {
+            match key {
+                "c" => {
+                    self.copy_selected_cells(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "v" => {
+                    self.paste_clipboard_into_selection(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                "a" => {
+                    self.table_state.update(cx, |t, cx| {
+                        t.delegate_mut().select_all();
+                        cx.notify();
+                    });
+                    cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
+        }
+
+        match key {
+            "enter" | "f2" => {
+                let target = {
+                    let tbl = self.table_state.read(cx);
+                    let del = tbl.delegate();
+                    del.selection_bounds().and_then(|((r, c), _)| {
+                        del.resolve_visible_cell(r, c)
+                            .map(|(ar, ac)| (r, c, ar, ac))
+                    })
+                };
+                if let Some((vr, vc, ar, ac)) = target {
+                    self.start_inline_cell_edit(vr, vc, ar, ac, window, cx);
+                    cx.stop_propagation();
+                }
+            }
+            "up" => {
+                self.table_state.update(cx, |t, cx| {
+                    t.delegate_mut().move_selection(-1, 0, shift);
+                    cx.notify();
+                });
+                cx.notify();
+                cx.stop_propagation();
+            }
+            "down" => {
+                self.table_state.update(cx, |t, cx| {
+                    t.delegate_mut().move_selection(1, 0, shift);
+                    cx.notify();
+                });
+                cx.notify();
+                cx.stop_propagation();
+            }
+            "left" => {
+                self.table_state.update(cx, |t, cx| {
+                    t.delegate_mut().move_selection(0, -1, shift);
+                    cx.notify();
+                });
+                cx.notify();
+                cx.stop_propagation();
+            }
+            "right" => {
+                self.table_state.update(cx, |t, cx| {
+                    t.delegate_mut().move_selection(0, 1, shift);
+                    cx.notify();
+                });
+                cx.notify();
+                cx.stop_propagation();
+            }
+            "escape" => {
+                self.table_state.update(cx, |t, cx| {
+                    t.delegate_mut().clear_selection();
+                    cx.notify();
+                });
+                cx.notify();
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+
+    fn copy_results_as(&mut self, format: CopyResultsFormat, cx: &mut Context<Self>) {
+        let (text, row_count, label) = {
+            let tbl = self.table_state.read(cx);
+            let d = tbl.delegate();
+            let count = d.row_count();
+            let (text, label) = match format {
+                CopyResultsFormat::Csv => (d.all_rows_as_csv(), "CSV"),
+                CopyResultsFormat::Json => (d.all_rows_as_json(), "JSON"),
+                CopyResultsFormat::Tsv => (d.all_rows_as_tsv(), "TSV"),
+                CopyResultsFormat::SqlInsert => (d.all_rows_as_sql_inserts(), "SQL INSERT"),
+            };
+            (text, count, label)
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        cx.emit(QueryTabEvent::Notify {
+            kind: ToastKind::Success,
+            title: format!("Copied as {label}"),
+            message: format!("Copied {row_count} row(s) to clipboard."),
+        });
+    }
+
     fn render_results_panel(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let tab_id = self.id;
-        let row_count = self.table_state.read(cx).delegate().row_count();
-        let col_count = self.table_state.read(cx).delegate().columns().len();
+        let (row_count, col_count, visible_col_count, sel_dims, col_items) = {
+            let tbl = self.table_state.read(cx);
+            let d = tbl.delegate();
+            let items: Vec<(usize, String, String, bool)> = d
+                .columns()
+                .iter()
+                .enumerate()
+                .map(|(ix, c)| {
+                    (
+                        ix,
+                        c.name.clone(),
+                        c.type_name.clone(),
+                        d.is_column_visible(ix),
+                    )
+                })
+                .collect();
+            (
+                d.row_count(),
+                d.columns().len(),
+                d.visible_column_count(),
+                d.selection_dimensions().filter(|(r, c)| *r * *c > 1),
+                items,
+            )
+        };
         let has_plan = self.explain_plan.is_some();
         let show_plan = self.active_result_view == ResultViewMode::Plan && has_plan;
 
@@ -2181,6 +2637,19 @@ impl QueryTab {
                                     .text_color(theme.muted_foreground),
                             )
                             .child(Label::new(summary_text).text_xs().font_medium())
+                            .when_some(sel_dims, |el, (r, c)| {
+                                el.child(
+                                    div()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded(px(4.))
+                                        .bg(theme.info.opacity(0.18))
+                                        .text_size(px(10.))
+                                        .font_medium()
+                                        .text_color(theme.info)
+                                        .child(format!("{r}×{c} selected")),
+                                )
+                            })
                             .when(self.result_sets.len() > 1, |el| {
                                 el.child(
                                     div().h_flex().gap_1().ml_2().children(
@@ -2234,15 +2703,220 @@ impl QueryTab {
                                 )
                             }),
                     )
-                    .child(
-                        Label::new(if show_plan {
-                            "Yellow: Seq Scan · Red: Row estimate off ≥10×"
-                        } else {
-                            "Double-click cell to edit · Right-click cell for actions"
-                        })
-                        .text_xs()
-                        .text_color(theme.muted_foreground),
-                    ),
+                    .child(if show_plan {
+                        Label::new("Yellow: Seq Scan · Red: Row estimate off ≥10×")
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .into_any_element()
+                    } else if col_count > 0 {
+                        let tab_weak_cols = cx.entity().downgrade();
+                        let tab_weak_copy = cx.entity().downgrade();
+                        let tab_weak_export = cx.entity().downgrade();
+                        let any_hidden = visible_col_count < col_count;
+
+                        div()
+                            .h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .child(
+                                Button::new(format!("fit-cols-{tab_id}"))
+                                    .secondary()
+                                    .xsmall()
+                                    .icon(IconName::Columns3)
+                                    .label("Fit columns")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.fit_all_columns(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new(format!("cols-picker-{tab_id}"))
+                                    .secondary()
+                                    .xsmall()
+                                    .icon(IconName::Columns2)
+                                    .label(format!("Columns ({visible_col_count}/{col_count})"))
+                                    .dropdown_menu(move |mut menu, _, _| {
+                                        let tab_all = tab_weak_cols.clone();
+                                        menu = menu.item(
+                                            PopupMenuItem::new("Show All Columns")
+                                                .disabled(!any_hidden)
+                                                .on_click(move |_, _, cx| {
+                                                    if let Some(tab) = tab_all.upgrade() {
+                                                        tab.update(cx, |this, cx| {
+                                                            this.table_state.update(cx, |t, cx| {
+                                                                t.delegate_mut().show_all_columns();
+                                                                t.refresh(cx);
+                                                            });
+                                                            cx.notify();
+                                                        });
+                                                    }
+                                                }),
+                                        )
+                                        .separator();
+
+                                        for (ix, name, ty, is_vis) in &col_items {
+                                            let col_ix = *ix;
+                                            let checked = *is_vis;
+                                            let label = if ty.is_empty() {
+                                                name.clone()
+                                            } else {
+                                                format!("{name}  ({ty})")
+                                            };
+                                            let tab_toggle = tab_weak_cols.clone();
+                                            menu = menu.item(
+                                                PopupMenuItem::new(label)
+                                                    .checked(checked)
+                                                    .on_click(move |_, _, cx| {
+                                                        if let Some(tab) = tab_toggle.upgrade() {
+                                                            tab.update(cx, |this, cx| {
+                                                                this.table_state.update(
+                                                                    cx,
+                                                                    |t, cx| {
+                                                                        t.delegate_mut()
+                                                                            .toggle_column_visibility(
+                                                                                col_ix,
+                                                                            );
+                                                                        t.refresh(cx);
+                                                                    },
+                                                                );
+                                                                cx.notify();
+                                                            });
+                                                        }
+                                                    }),
+                                            );
+                                        }
+                                        menu
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .child(
+                                        Button::new(format!("copy-csv-{tab_id}"))
+                                            .secondary()
+                                            .xsmall()
+                                            .icon(IconName::Copy)
+                                            .label("Copy as CSV")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.copy_results_as(CopyResultsFormat::Csv, cx);
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new(format!("copy-more-{tab_id}"))
+                                            .secondary()
+                                            .xsmall()
+                                            .icon(IconName::ChevronDown)
+                                            .dropdown_menu(move |menu, _, _| {
+                                                let t_csv = tab_weak_copy.clone();
+                                                let t_json = tab_weak_copy.clone();
+                                                let t_tsv = tab_weak_copy.clone();
+                                                let t_sql = tab_weak_copy.clone();
+                                                menu.item(
+                                                    PopupMenuItem::new("Copy as CSV").on_click(
+                                                        move |_, _, cx| {
+                                                            if let Some(tab) = t_csv.upgrade() {
+                                                                tab.update(cx, |this, cx| {
+                                                                    this.copy_results_as(
+                                                                        CopyResultsFormat::Csv,
+                                                                        cx,
+                                                                    );
+                                                                });
+                                                            }
+                                                        },
+                                                    ),
+                                                )
+                                                .item(
+                                                    PopupMenuItem::new("Copy as JSON").on_click(
+                                                        move |_, _, cx| {
+                                                            if let Some(tab) = t_json.upgrade() {
+                                                                tab.update(cx, |this, cx| {
+                                                                    this.copy_results_as(
+                                                                        CopyResultsFormat::Json,
+                                                                        cx,
+                                                                    );
+                                                                });
+                                                            }
+                                                        },
+                                                    ),
+                                                )
+                                                .item(
+                                                    PopupMenuItem::new("Copy as TSV").on_click(
+                                                        move |_, _, cx| {
+                                                            if let Some(tab) = t_tsv.upgrade() {
+                                                                tab.update(cx, |this, cx| {
+                                                                    this.copy_results_as(
+                                                                        CopyResultsFormat::Tsv,
+                                                                        cx,
+                                                                    );
+                                                                });
+                                                            }
+                                                        },
+                                                    ),
+                                                )
+                                                .item(
+                                                    PopupMenuItem::new("Copy as SQL INSERT")
+                                                        .on_click(move |_, _, cx| {
+                                                            if let Some(tab) = t_sql.upgrade() {
+                                                                tab.update(cx, |this, cx| {
+                                                                    this.copy_results_as(
+                                                                        CopyResultsFormat::SqlInsert,
+                                                                        cx,
+                                                                    );
+                                                                });
+                                                            }
+                                                        }),
+                                                )
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                Button::new(format!("export-menu-{tab_id}"))
+                                    .secondary()
+                                    .xsmall()
+                                    .icon(IconName::Download)
+                                    .label("Export")
+                                    .dropdown_menu(move |menu, _, _| {
+                                        let t_csv = tab_weak_export.clone();
+                                        let t_json = tab_weak_export.clone();
+                                        menu.item(
+                                            PopupMenuItem::new("Export as CSV…").on_click(
+                                                move |_, _, cx| {
+                                                    if let Some(tab) = t_csv.upgrade() {
+                                                        tab.update(cx, |_, cx| {
+                                                            cx.emit(
+                                                                QueryTabEvent::ExportRequested {
+                                                                    format: ExportFormat::Csv,
+                                                                },
+                                                            );
+                                                        });
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                        .item(
+                                            PopupMenuItem::new("Export as JSON…").on_click(
+                                                move |_, _, cx| {
+                                                    if let Some(tab) = t_json.upgrade() {
+                                                        tab.update(cx, |_, cx| {
+                                                            cx.emit(
+                                                                QueryTabEvent::ExportRequested {
+                                                                    format: ExportFormat::Json,
+                                                                },
+                                                            );
+                                                        });
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                    }),
+                            )
+                            .into_any_element()
+                    } else {
+                        Label::new("Double-click cell to edit · Right-click cell for actions")
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .into_any_element()
+                    }),
             )
             .child(if show_plan {
                 if let Some(plan) = &self.explain_plan {
@@ -2266,8 +2940,38 @@ impl QueryTab {
                     .into_any_element()
             } else if col_count > 0 {
                 div()
+                    .id(SharedString::from(format!("grid-wrap-{tab_id}")))
                     .flex_1()
                     .min_h_0()
+                    .track_focus(&self.grid_focus_handle)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.commit_inline_cell_edit(None, false, window, cx);
+                            window.focus(&this.grid_focus_handle, cx);
+                        }),
+                    )
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.table_state.update(cx, |t, _| {
+                                t.delegate_mut().end_drag_selection();
+                            });
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.table_state.update(cx, |t, _| {
+                                t.delegate_mut().end_drag_selection();
+                            });
+                            cx.notify();
+                        }),
+                    )
+                    .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                        this.handle_grid_key_down(ev, window, cx);
+                    }))
                     .child(DataTable::new(&self.table_state).stripe(true).bordered(true))
                     .into_any_element()
             } else if let Some(sum) = &self.summary {
@@ -2459,27 +3163,19 @@ impl QueryTab {
                                 .h(px(3.))
                                 .rounded(px(2.))
                                 .bg(theme.border)
-                                .child(
-                                    div()
-                                        .w(relative(pct / 100.0))
-                                        .h_full()
-                                        .rounded(px(2.))
-                                        .bg(if pct > 50.0 {
-                                            theme.danger
-                                        } else if pct > 20.0 {
-                                            theme.warning
-                                        } else {
-                                            theme.primary
-                                        }),
-                                ),
+                                .child(div().w(relative(pct / 100.0)).h_full().rounded(px(2.)).bg(
+                                    if pct > 50.0 {
+                                        theme.danger
+                                    } else if pct > 20.0 {
+                                        theme.warning
+                                    } else {
+                                        theme.primary
+                                    },
+                                )),
                         )
                     })
                     .when_some(detail, |el, d| {
-                        el.child(
-                            Label::new(d)
-                                .text_xs()
-                                .text_color(theme.muted_foreground),
-                        )
+                        el.child(Label::new(d).text_xs().text_color(theme.muted_foreground))
                     })
             }))
     }
@@ -2599,7 +3295,7 @@ impl Render for QueryTab {
                         .child(Icon::new(IconName::Pencil).size_3p5().text_color(theme.warning))
                         .child(
                             Label::new(format!(
-                                "{pending_count} uncommitted row change(s)"
+                                "{pending_count} uncommitted change(s) — edit more cells or Apply / Revert"
                             ))
                             .text_xs()
                             .font_semibold()
@@ -2619,6 +3315,7 @@ impl Render for QueryTab {
                                 .icon(IconName::FileCode)
                                 .label("Preview SQL")
                                 .on_click(cx.listener(|this, _, window, cx| {
+                                    this.commit_inline_cell_edit(None, false, window, cx);
                                     this.preview_staged_sql(window, cx);
                                 })),
                         )
@@ -2628,9 +3325,9 @@ impl Render for QueryTab {
                                 .xsmall()
                                 .disabled(is_committing)
                                 .icon(IconName::RotateCcw)
-                                .label("Discard")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.discard_staged_changes(cx);
+                                .label("Revert")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.discard_staged_changes(window, cx);
                                 })),
                         )
                         .child(
@@ -2640,11 +3337,12 @@ impl Render for QueryTab {
                                 .disabled(is_committing)
                                 .icon(IconName::Check)
                                 .label(if is_committing {
-                                    "Committing…"
+                                    "Applying…"
                                 } else {
-                                    "Commit"
+                                    "Apply"
                                 })
                                 .on_click(cx.listener(|this, _, window, cx| {
+                                    this.commit_inline_cell_edit(None, false, window, cx);
                                     this.commit_staged_changes(window, cx);
                                 })),
                         ),
@@ -2665,17 +3363,35 @@ impl Render for QueryTab {
                             resizable_panel()
                                 .size(px(300.))
                                 .size_range(px(120.)..px(1200.))
-                                .child(
+                                .child({
+                                    let tab_run_stmt = cx.entity().downgrade();
+                                    let can_run = !self.is_running && self.connection.is_some();
                                     div()
+                                        .h_flex()
                                         .size_full()
                                         .min_h_0()
+                                        .child(SqlRunGutter::new(
+                                            SharedString::from(format!("sql-gutter-{}", self.id)),
+                                            self.editor_state.clone(),
+                                            can_run,
+                                            Rc::new(move |sql, cx| {
+                                                if let Some(tab) = tab_run_stmt.upgrade() {
+                                                    tab.update(cx, |this, cx| {
+                                                        this.row_limit = this.default_row_limit;
+                                                        this.execute_sql(sql, cx);
+                                                    });
+                                                }
+                                            }),
+                                        ))
                                         .child(
-                                            Editor::new(&self.editor_state)
-                                                .h(relative(1.))
-                                                .w_full()
-                                                .bordered(false),
-                                        ),
-                                ),
+                                            div().flex_1().min_w_0().h_full().child(
+                                                Editor::new(&self.editor_state)
+                                                    .h(relative(1.))
+                                                    .w_full()
+                                                    .bordered(false),
+                                            ),
+                                        )
+                                }),
                         )
                         .child(
                             resizable_panel()

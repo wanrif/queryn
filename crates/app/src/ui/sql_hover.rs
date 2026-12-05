@@ -121,7 +121,9 @@ impl TableHoverOverlay {
     }
 
     fn trigger_bounds(&self, cx: &App) -> Option<Bounds<Pixels>> {
-        self.editor.read(cx).range_to_bounds(&self.info.symbol_range)
+        self.editor
+            .read(cx)
+            .range_to_bounds(&self.info.symbol_range)
     }
 
     fn build_card(&self, max_rows_h: Pixels, cx: &App) -> AnyElement {
@@ -187,10 +189,7 @@ impl TableHoverOverlay {
             .py_1p5()
             .gap_0p5()
             .children(self.info.columns.iter().map(|col| {
-                let default_label = col
-                    .default_value
-                    .as_deref()
-                    .map(|d| format!("default {d}"));
+                let default_label = col.default_value.as_deref().map(|d| format!("default {d}"));
                 let show_not_null = !col.is_nullable
                     && !col.is_primary_key
                     && !col.is_foreign_key
@@ -245,10 +244,8 @@ impl TableHoverOverlay {
                                 )
                             })
                             .when(col.is_foreign_key, |el| {
-                                let target = col
-                                    .foreign_target
-                                    .as_deref()
-                                    .map(|t| format!("→ {t}"));
+                                let target =
+                                    col.foreign_target.as_deref().map(|t| format!("→ {t}"));
                                 el.child(
                                     div()
                                         .px_1p5()
