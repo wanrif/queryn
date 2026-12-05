@@ -3,16 +3,41 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: 1
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
-  check-and-test:
-    name: ${{ matrix.name }}
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  lint-test:
+    name: Lint & Test (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -23,51 +48,38 @@ jobs:
             os: macos-latest
           - name: Linux
             os: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
       - name: Install Linux system dependencies for GPUI
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config \
-            cmake \
-            clang \
-            libasound2-dev \
-            libfontconfig1-dev \
-            libwayland-dev \
-            libxkbcommon-dev \
-            libxkbcommon-x11-dev \
-            libxcb1-dev \
-            libxcb-shape0-dev \
-            libxcb-xfixes0-dev \
-            libvulkan-dev \
-            libssl-dev \
-            libzstd-dev
+            pkg-config cmake clang \
+            libasound2-dev libfontconfig1-dev \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libvulkan-dev libssl-dev libzstd-dev
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
 
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Cargo check
-        run: cargo check --workspace --all-targets
-
-      - name: Cargo clippy
+      - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Cargo unit tests
-        run: cargo test --workspace
+      - name: Unit tests
+        run: cargo test --workspace --no-fail-fast
 
-  integration-postgres:
-    name: Integration Tests (PostgreSQL 16)
+  integration:
+    name: Integration (Postgres 16, MySQL 8.4, MariaDB 11.4)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -79,34 +91,7 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd="pg_isready -U postgres -d queryn_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Install PostgreSQL client tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Run PostgreSQL integration tests
-        env:
-          DATABASE_URL: postgres://postgres:queryn_test_pw@localhost:5432/queryn_test
-        run: cargo test -p queryn-driver-postgres --test integration -- --nocapture
-
-  integration-mysql-mariadb:
-    name: Integration Tests (MySQL 8.4 & MariaDB 11.4)
-    runs-on: ubuntu-latest
-    services:
+          --health-interval=5s --health-timeout=5s --health-retries=10
       mysql:
         image: mysql:8.4
         env:
@@ -116,9 +101,7 @@ jobs:
           - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping -h localhost -uroot -pqueryn_test_pw"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=15
+          --health-interval=5s --health-timeout=5s --health-retries=15
       mariadb:
         image: mariadb:11.4
         env:
@@ -128,22 +111,38 @@ jobs:
           - 3307:3306
         options: >-
           --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=15
-
+          --health-interval=5s --health-timeout=5s --health-retries=15
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install PostgreSQL client tools (pg_dump / pg_restore)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
 
-      - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Run MySQL 8.4 and MariaDB 11.4 integration tests
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Run integration tests
         env:
+          DATABASE_URL: postgres://postgres:queryn_test_pw@localhost:5432/queryn_test
           MYSQL_URL: mysql://root:queryn_test_pw@127.0.0.1:3306/queryn_test?sslmode=disable
           MARIADB_URL: mariadb://root:queryn_test_pw@127.0.0.1:3307/queryn_test?sslmode=disable
-        run: cargo test -p queryn-driver-mysql --test integration -- --nocapture
+        run: >-
+          cargo test
+          -p queryn-driver-postgres
+          -p queryn-driver-mysql
+          --test integration -- --nocapture
+
+  ci-ok:
+    name: CI OK
+    if: always()
+    needs: [fmt, lint-test, integration]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if any job failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
