@@ -754,15 +754,16 @@ mod tests {
     #[test]
     fn default_db_path_separates_dev_and_release() {
         let path = default_db_path().expect("resolve default db path");
-        let path_str = path.to_string_lossy();
+        // Linux (XDG) lowercases the app dir name, so compare case-insensitively.
+        let path_str = path.to_string_lossy().to_ascii_lowercase();
         if cfg!(debug_assertions) {
             assert!(
-                path_str.contains("Queryn-Dev"),
+                path_str.contains("queryn-dev"),
                 "debug builds must use isolated Queryn-Dev data dir, got: {path_str}"
             );
         } else {
             assert!(
-                path_str.contains("Queryn") && !path_str.contains("Queryn-Dev"),
+                path_str.contains("queryn") && !path_str.contains("queryn-dev"),
                 "release builds must use Queryn data dir, got: {path_str}"
             );
         }
